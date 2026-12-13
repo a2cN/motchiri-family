@@ -7,7 +7,7 @@ const FRAME = "mx-auto flex h-14 w-full max-w-5xl items-center px-4 md:px-6";
 // 右にログアウト(OD-auth-household-16 B。docs の正典 auth)。
 export function PortalHeader() {
   return (
-    <header className="border-b border-border bg-background">
+    <header className="border-b border-border bg-background pt-safe-top">
       <div className={`${FRAME} justify-between`}>
         <h1 className="text-lg font-bold">もっちりファミリー</h1>
         <LogoutButton />
@@ -19,7 +19,7 @@ export function PortalHeader() {
 // トップへ戻るリンクのヘッダー。枠なしで起動すると戻るボタンが無いので、画面の中に置く。
 export function BackHeader() {
   return (
-    <header className="border-b border-border bg-background">
+    <header className="border-b border-border bg-background pt-safe-top">
       <div className={FRAME}>
         <Link
           href="/"

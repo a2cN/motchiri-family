@@ -73,7 +73,7 @@ function Tabs({ active }: { active: Active }) {
 
 function Sidebar({ active }: { active: Active }) {
   return (
-    <div className="fixed inset-y-0 left-0 hidden w-60 flex-col border-r border-border bg-card lg:flex">
+    <div data-stock-sidebar="" className="fixed inset-y-0 left-0 hidden w-60 flex-col border-r border-border bg-card pt-safe-top lg:flex">
       <div className="px-3 pt-2">
         <Link href="/" className="inline-flex min-h-11 min-w-11 items-center text-lg text-foreground no-underline">
           <span aria-hidden="true">‹ </span>トップ
@@ -174,7 +174,7 @@ export function Frame({
   return (
     <div className="flex min-h-dvh flex-1 flex-col lg:pl-60">
       <Sidebar active={active} />
-      <header className="border-b border-border bg-background">
+      <header className="border-b border-border bg-background pt-safe-top">
         <div className={cn(FRAME, "max-w-[792px] justify-between")}>
           <Link
             href={backHref ?? (back === "top" ? "/" : "/stock/")}

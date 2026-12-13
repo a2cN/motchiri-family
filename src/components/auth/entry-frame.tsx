@@ -6,11 +6,12 @@ export function EntryFrame({ children, centered = false }: { children: React.Rea
   return (
     <main
       className={cn(
-        "flex w-full flex-1 flex-col bg-background px-4 pb-safe text-foreground md:px-6",
-        centered ? "justify-center py-6" : "pt-6 md:pt-16 lg:pt-8",
+        "flex w-full flex-1 flex-col bg-background px-4 pt-safe-top pb-safe text-foreground md:px-6",
+        centered && "justify-center",
       )}
     >
-      <div className="mx-auto w-full max-w-100">{children}</div>
+      {/* 上の余白は main の外ではなくここに置く(main の pt-safe-top に足すため。任意値の余白は使えない) */}
+      <div className={cn("mx-auto w-full max-w-100", centered ? "pt-6" : "pt-6 md:pt-16 lg:pt-8")}>{children}</div>
     </main>
   );
 }

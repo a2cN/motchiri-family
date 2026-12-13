@@ -171,6 +171,8 @@ test("PWA: manifest と apple-touch-icon が取得できる(basePath の付け�
 test("PWA: 状態バーは default、起動時の画面の画像が一覧の数だけあり、すべて取得できる", async ({ page }) => {
   await page.goto("");
   await expect(page.locator('meta[name="apple-mobile-web-app-status-bar-style"]')).toHaveAttribute("content", "default");
+  // 上側の安全域の値を受け取る(stock-feedback part 1)
+  await expect(page.locator('meta[name="viewport"]')).toHaveAttribute("content", /viewport-fit=cover/);
   const links = page.locator('link[rel="apple-touch-startup-image"]');
   await expect(links).toHaveCount(startupImages.length);
   const hrefs = await links.evaluateAll((els) => els.map((e) => e.getAttribute("href")));

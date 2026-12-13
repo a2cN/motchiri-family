@@ -28,14 +28,19 @@ export const metadata: Metadata = {
   },
 };
 
+// viewportFit: "cover" で、上側の安全域(env(safe-area-inset-top))の値を必ず受け取る。状態バーは default のまま(OD-stock-uiux-22 A)。
+// 上端に接する要素は pt-safe-top で下げ、状態バーの裏には背景色の固定の帯を置く(stock-feedback、ADR 0013 の提案)。
 export const viewport: Viewport = {
   colorScheme: "light",
+  viewportFit: "cover",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="ja" className={zenMaruGothic.variable}>
       <body className="flex min-h-dvh flex-col font-sans">
+        {/* 状態バーの裏の帯。スクロールした本文が状態バーの文字の下を通らない。z-40: 本文・サイドバー・下の帯(z なし)より上、sonner(z-index 999999999)より下 */}
+        <div aria-hidden="true" data-safe-top-strip="" className="pointer-events-none fixed inset-x-0 top-0 z-40 h-(--safe-top) bg-background" />
         <ServiceWorker />
         <AuthGate>{children}</AuthGate>
       </body>

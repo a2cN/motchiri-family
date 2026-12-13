@@ -7,6 +7,8 @@
 /* ライトモードのみ(ADR 0005 決定 2)。iOS が入力欄などを暗くしないようにする。 */
 :root {
   color-scheme: light;
+  /* 上側の安全域(状態バー・切り欠きの下)。E2E が値を差し替えて配線を確かめる(e2e/safe-area.spec.ts) */
+  --safe-top: env(safe-area-inset-top, 0px);
 }
 
 @layer base {
@@ -15,6 +17,9 @@
     color: var(--foreground);
     font-size: 1rem;
     line-height: 1.6;
+    /* viewport-fit=cover で iPhone を横にしたとき、本文が切り欠きの下に入らないように(縦・iPad では 0) */
+    padding-left: env(safe-area-inset-left, 0px);
+    padding-right: env(safe-area-inset-right, 0px);
   }
 
   /* フォーカスの輪(ring、2px、外側に 2px)。消さない。 */
@@ -22,6 +27,11 @@
     outline: 2px solid var(--ring);
     outline-offset: 2px;
   }
+}
+
+/* 上端に接するヘッダーなどの上の余白: 状態バーの下に入らない分(今の余白に足す) */
+@utility pt-safe-top {
+  padding-top: var(--safe-top);
 }
 
 /* 本文の領域の下の余白: 24px + ホームバーの安全領域 */
