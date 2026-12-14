@@ -12,10 +12,10 @@ import { candidatesFor, checkedEntries } from "@/modules/shopping/list-view";
 import type { ShoppingListEntry, ShoppingSource } from "@/modules/shopping/types";
 import { checkInHref, shoppingMemoHref } from "@/modules/stock/routes";
 import { cn } from "cn";
-import { RetryButton, StateCard, loadStateBody, notify } from "./bits";
+import { StateCard, loadStateBody, notify } from "./bits";
 import { Card } from "./card";
 import { Frame } from "./frame";
-import { OFFLINE_BODY, OfflineNote, PendingLine } from "./shopping-bits";
+import { MemoEntryLink, MemoSaveNote, NoLocalCopyCard, OFFLINE_BODY, OfflineNote, PendingLine } from "./shopping-bits";
 import { useShopping } from "./shopping-provider";
 import { useAfterDelay } from "./stock-provider";
 
@@ -110,7 +110,7 @@ function AddForm({
 
 export function ShoppingListView() {
   const { store, snapshot } = useShopping();
-  const { load, connection, hasLocalCopy, entries, memo, candidates, pendingCount } = snapshot;
+  const { load, connection, hasLocalCopy, localLoaded, entries, memo, memoSave, candidates, pendingCount } = snapshot;
   const offline = connection === "offline";
   const [name, setName] = useState("");
   const showLoadingText = useAfterDelay(load === "loading", 1000);
@@ -118,13 +118,12 @@ export function ShoppingListView() {
 
   const frame = { back: "top", level: "top", active: "shopping-list", title: TITLE, widthClass: "max-w-5xl" } as const;
 
-  // 電波が無く、端末に写しも無い(ローカルが空。45 の決定 3 の A: 専用のカード。リスト・入力欄は出さない)
-  if (offline && !hasLocalCopy) {
+  // 電波が無く、端末に写しも無い(ローカルが空。45 の決定 3 の A: 専用のカード。リスト・入力欄は出さない)。
+  // 端末の写しの読み込みが終わるまでは出さない(写しがあるのに一瞬出るのを避ける。読み込み中と同じ扱い)
+  if (offline && localLoaded && !hasLocalCopy) {
     return (
       <Frame {...frame}>
-        <StateCard role="status" title="電波がありません" className="mt-4 md:w-[calc(50%-0.5rem)]" action={<RetryButton onClick={() => store.reload()} />}>
-          この端末には、まだ買い物リストがありません。電波のある所で一度開くと、電波が無くても使えるようになります。
-        </StateCard>
+        <NoLocalCopyCard noun={TITLE} onRetry={() => store.reload()} className="mt-4 md:w-[calc(50%-0.5rem)]" />
       </Frame>
     );
   }
@@ -162,18 +161,7 @@ export function ShoppingListView() {
       {!offline && stuck && <PendingLine className="mt-4" count={pendingCount} />}
       <div className="mt-4 md:grid md:grid-cols-[1fr_17.5rem] md:gap-4 lg:grid-cols-[1fr_20rem]">
         <div>
-          <Link
-            href={shoppingMemoHref()}
-            className="card-border mb-4 flex min-h-16 items-center justify-between gap-3 rounded-lg bg-card p-4 text-card-foreground no-underline active:bg-accent md:hidden"
-          >
-            <span className="min-w-0">
-              <span className="block text-lg font-heading">買い物メモ</span>
-              <span className="line-clamp-2 block text-base whitespace-pre-line text-muted-foreground">{body.trim() ? body : "まだ何も書いていません"}</span>
-            </span>
-            <span aria-hidden="true" className="text-xl text-muted-foreground">
-              ›
-            </span>
-          </Link>
+          <MemoEntryLink href={shoppingMemoHref()} title="買い物メモ" body={body} emptyText="まだ何も書いていません" className="mb-4 md:hidden" />
           {entries.length === 0 && (
             <StateCard title="買い物リストは空です" className="mb-4">
               入力欄から品物を追加できます。
@@ -196,7 +184,10 @@ export function ShoppingListView() {
           )}
         </div>
         <Card as="section" className="hidden min-h-80 flex-col md:flex">
-          <h2 className="text-lg font-heading">買い物メモ</h2>
+          <div className="flex items-center justify-between gap-3">
+            <h2 className="text-lg font-heading">買い物メモ</h2>
+            <MemoSaveNote state={memoSave} />
+          </div>
           <Textarea aria-label="買い物メモ" className="mt-2 min-h-56 flex-1 rounded-lg" value={body} maxLength={10_000} onChange={(e) => store.setMemo(e.target.value)} />
         </Card>
       </div>

@@ -5,7 +5,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { shoppingListHref } from "@/modules/stock/routes";
 import { loadStateBody } from "./bits";
 import { Frame } from "./frame";
-import { OFFLINE_BODY, OfflineNote } from "./shopping-bits";
+import { MemoSaveNote, NoLocalCopyCard, OFFLINE_BODY, OfflineNote, PendingLine } from "./shopping-bits";
 import { useShopping } from "./shopping-provider";
 import { useAfterDelay } from "./stock-provider";
 
@@ -13,12 +13,22 @@ import { useAfterDelay } from "./stock-provider";
 
 export function ShoppingMemoView() {
   const { store, snapshot } = useShopping();
-  const { load, connection, hasLocalCopy, memo, pendingCount } = snapshot;
+  const { load, connection, hasLocalCopy, localLoaded, memo, memoSave, pendingCount } = snapshot;
   const offline = connection === "offline";
   const showLoadingText = useAfterDelay(load === "loading", 1000);
+  // 電波はあるが1秒を超えて送れない: 「まだ送っていない変更 N件」を自動保存の表示と並べて出す(docs/design/stock-feedback/ の save-b-top-stuck。買い物リストと同じ条件)
+  const stuck = useAfterDelay(pendingCount > 0 && connection === "online", 1000);
   const frame = { back: "list", backHref: shoppingListHref(), active: "shopping-list", title: "買い物メモ", widthClass: "max-w-[40rem]" } as const;
 
-  const state = loadStateBody({ load, offline: offline && !hasLocalCopy, showLoadingText, noun: "買い物メモ", onRetry: () => store.reload(), className: "mt-4" });
+  // 電波が無く、端末に写しも無い: 正典の「ローカルが空」のカード(stock-shopping の States。名詞だけ「買い物メモ」)。「読み込んでいます…」を出し続けない
+  if (offline && localLoaded && !hasLocalCopy) {
+    return (
+      <Frame {...frame}>
+        <NoLocalCopyCard noun="買い物メモ" onRetry={() => store.reload()} className="mt-4" />
+      </Frame>
+    );
+  }
+  const state = loadStateBody({ load, offline: false, showLoadingText, noun: "買い物メモ", onRetry: () => store.reload(), className: "mt-4" });
   if (state !== null) return <Frame {...frame}>{state}</Frame>;
 
   return (
@@ -28,10 +38,12 @@ export function ShoppingMemoView() {
           {OFFLINE_BODY}
         </OfflineNote>
       )}
+      {!offline && stuck && <PendingLine className="mt-4" count={pendingCount} />}
+      <MemoSaveNote state={memoSave} className="mt-4" />
       <Label htmlFor="shopping-memo" className="sr-only">
         買い物メモ
       </Label>
-      <Textarea id="shopping-memo" className="mt-4 min-h-[50dvh] rounded-lg" value={memo?.body ?? ""} maxLength={10_000} onChange={(e) => store.setMemo(e.target.value)} />
+      <Textarea id="shopping-memo" className="mt-2 min-h-[50dvh] rounded-lg" value={memo?.body ?? ""} maxLength={10_000} onChange={(e) => store.setMemo(e.target.value)} />
     </Frame>
   );
 }

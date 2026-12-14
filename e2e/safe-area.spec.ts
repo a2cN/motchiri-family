@@ -8,7 +8,7 @@ import { FIXED_NOW, resetStock, seedStock, shotPath, stockHousehold, stockWho } 
 // 差し替えた状態のスクリーンショット(safe-top-47-<画面>-scrolled.png)は fullPage で撮らず、一番下までスクロールした画面を撮る。
 
 const SAFE = 47;
-const SHOTS = "shots" as const;
+const SHOTS = "safe" as const; // 専用の世帯(stock-screens.spec.ts の shots と同時に触らない)
 
 type Target = {
   name: string;

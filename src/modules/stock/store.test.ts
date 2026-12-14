@@ -248,7 +248,7 @@ describe("読み込み", () => {
   it("初回の読み込みの失敗は error になり、reload で直る", async () => {
     const server = new FakeServer();
     server.fetchFailures.push("network");
-    const store = new StockStore("h1", { api: server, subscribe: () => () => {}, timeoutMs: 1000 });
+    const store = new StockStore("h1", { api: server, subscribe: () => () => {}, timeoutMs: 1000, isOnline: () => true });
     live.push(store);
     store.start();
     await flush();
@@ -257,10 +257,30 @@ describe("読み込み", () => {
     await flush();
     expect(store.getSnapshot().load).toBe("ready");
   });
+  it("電波が無いと分かっているときは、読み込みを送らずにすぐ error(F7。端末の写しが無いので「電波がありません」のカードになる)", async () => {
+    const h = await setup({ items: [milk], stocks: [stock("s1", "milk", 2)], online: false });
+    expect(h.server.calls).not.toContain("fetch");
+    expect(h.store.getSnapshot()).toMatchObject({ load: "error", connection: "offline" });
+  });
+  it("電波が戻ったら読み込む(F7)", async () => {
+    const h = await setup({ items: [milk], stocks: [stock("s1", "milk", 2)], online: false });
+    h.store.setOnline(true);
+    await flush();
+    expect(h.server.calls).toContain("fetch");
+    expect(h.store.getSnapshot().load).toBe("ready");
+  });
+  it("読み込めたあとに電波が切れても、画面の値は消えず ready のまま(F7 は最初の読み込みだけ)", async () => {
+    const h = await setup({ items: [milk], stocks: [stock("s1", "milk", 2)] });
+    h.store.setOnline(false);
+    h.store.reload();
+    await flush();
+    expect(h.store.getSnapshot().load).toBe("ready");
+    expect(h.q("s1")?.quantity).toBe(2);
+  });
   it("通信の上限を超えたら error", async () => {
     const server = new FakeServer();
     server.held = true;
-    const store = new StockStore("h1", { api: server, subscribe: () => () => {}, timeoutMs: 20 });
+    const store = new StockStore("h1", { api: server, subscribe: () => () => {}, timeoutMs: 20, isOnline: () => true });
     live.push(store);
     store.start();
     await new Promise((r) => setTimeout(r, 60));
@@ -500,12 +520,13 @@ describe("オフライン", () => {
     expect(h.q("s1")?.quantity).toBe(9);
   });
   it("offline で始めて読み込めなかったら error、戻ると自動で読み直す", async () => {
+    // F7(stock-feedback): offline で始めたら通信を送らずにすぐ error(以前は通信が失敗して error になっていた)
     const server = new FakeServer();
-    server.fetchFailures.push("network");
     const store = new StockStore("h1", { api: server, subscribe: () => () => {}, isOnline: () => false });
     live.push(store);
     store.start();
     await flush();
+    expect(server.calls).toEqual([]);
     expect(store.getSnapshot()).toMatchObject({ load: "error", connection: "offline" });
     store.setOnline(true);
     await flush();
@@ -1006,7 +1027,9 @@ describe("日用品(stock-supply 規則 18〜22)", () => {
     expect(h.it("wrap")?.supplyGenre).toBeNull();
   });
   it("オフラインでは何もしない", async () => {
-    const h = await setup({ items: [wrap], stocks: [wrapStock(1)], online: false });
+    // 読み込んだあとに電波が切れた(F7 のあと、offline で始めると読み込まれないため)
+    const h = await setup({ items: [wrap], stocks: [wrapStock(1)] });
+    h.store.setOnline(false);
     expect(h.store.stepSupply("wrap", 1)).toBeNull();
     expect(h.store.setSupplyQuantity("wrap", 0)).toBeNull();
     h.store.setItemNote("wrap", "x");

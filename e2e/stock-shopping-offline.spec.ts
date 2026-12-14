@@ -166,3 +166,38 @@ test("ログアウト(自分で押した)で、覚えた世帯と端末の写し
   expect((await localCounts(page))?.list ?? 0).toBe(0);
   void browser;
 });
+
+// ---- stock-feedback F7: 電波が無いと分かっているときは、すぐエラーを出す ----
+test("F7: 電波の無い起動で在庫登録を開くと、通信を待たずに「電波がありません」のカードがすぐ出る", async ({ page, context }, info) => {
+  await prepare(page, info);
+  await context.setOffline(true);
+  await page.close();
+  const p2 = await context.newPage();
+  const started = Date.now();
+  await p2.goto("stock/check-in/");
+  await expect(p2.getByText("在庫登録を開くには電波が要ります")).toBeVisible({ timeout: 8_000 });
+  const elapsed = Date.now() - started;
+  test.info().annotations.push({ type: "F7", description: `在庫登録(電波なし): ${elapsed}ms` });
+  expect(elapsed).toBeLessThanOrEqual(1000); // 設計(30 P2-6)どおり。実測 291〜605ms(2026-12-14)
+});
+
+test("F7: 電波が無く、端末に写しも無いとき、買い物メモは正典の「ローカルが空」のカード(「読み込んでいます…」が出続けない)", async ({ page, context }, info) => {
+  await prepare(page, info);
+  // 写しを消す(別の世帯の利用者が初めて開いたのと同じ状態)。service worker と覚えた世帯は残す
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve) => {
+        const req = indexedDB.deleteDatabase("motchiri-family");
+        req.onsuccess = () => resolve();
+        req.onerror = () => resolve();
+        req.onblocked = () => setTimeout(resolve, 1000);
+      }),
+  );
+  await context.setOffline(true);
+  await page.close();
+  const p2 = await context.newPage();
+  await p2.goto("stock/shopping-memo/");
+  await expect(p2.getByText("この端末には、まだ買い物メモがありません。電波のある所で一度開くと、電波が無くても使えるようになります。")).toBeVisible({ timeout: 8_000 });
+  await expect(p2.getByRole("button", { name: "もう一度" })).toBeVisible();
+  await expect(p2.getByText("読み込んでいます…")).toHaveCount(0);
+});

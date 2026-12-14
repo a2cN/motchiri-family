@@ -57,6 +57,10 @@ export default async function globalSetup() {
     stockEmails[`Y2_${project}`] = `e2e-y2-${project}@example.com`;
     stockEmails[`O1_${project}`] = `e2e-o1-${project}@example.com`;
     stockEmails[`O2_${project}`] = `e2e-o2-${project}@example.com`;
+    // stock-feedback part 2(F2・F5・F7・F8・自動保存の表示): 世帯は FB-<project>(1人)
+    stockEmails[`FB_${project}`] = `e2e-fb-${project}@example.com`;
+    // stock-feedback part 1(安全域): 世帯は SA-<project>(1人)。stock-screens.spec.ts の shots と同時に触らないため
+    stockEmails[`SA_${project}`] = `e2e-sa-${project}@example.com`;
   }
 
   const ids: Record<string, string> = {};
@@ -126,6 +130,14 @@ export default async function globalSetup() {
     process.env[`E2E_STOCK_${project}_OFFLINE_HOUSEHOLD_ID`] = offline;
     process.env[`E2E_STOCK_${project}_O1_EMAIL`] = stockEmails[`O1_${project}`];
     process.env[`E2E_STOCK_${project}_O2_EMAIL`] = stockEmails[`O2_${project}`];
+    const feedback = String(sql("insert into public.household default values returning id")[0].id);
+    sql(`insert into public.member (user_id, household_id) values ('${ids[`FB_${project}`]}', '${feedback}')`);
+    process.env[`E2E_STOCK_${project}_FEEDBACK_HOUSEHOLD_ID`] = feedback;
+    process.env[`E2E_STOCK_${project}_FB_EMAIL`] = stockEmails[`FB_${project}`];
+    const safe = String(sql("insert into public.household default values returning id")[0].id);
+    sql(`insert into public.member (user_id, household_id) values ('${ids[`SA_${project}`]}', '${safe}')`);
+    process.env[`E2E_STOCK_${project}_SAFE_HOUSEHOLD_ID`] = safe;
+    process.env[`E2E_STOCK_${project}_SA_EMAIL`] = stockEmails[`SA_${project}`];
   }
 
   process.env.E2E_SUPABASE_URL = apiUrl;

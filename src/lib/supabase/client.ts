@@ -22,6 +22,9 @@ export function getSupabase(): SupabaseClient<Database> {
       // URL からセッションを読む方式は使わない
       detectSessionInUrl: false,
     },
+    // PostgREST の自動のやり直し(読み込みの失敗を 1・2・4 秒待って3回)を止める。失敗はすぐ店に返し、やり直しは店が決める
+    // (stock-feedback F7・F8、ADR 0013 案。止めないと、店の 3 秒の送り直しの1回ごとに最大 7 秒の待ちが入る)
+    db: { retry: false },
   });
   return client;
 }

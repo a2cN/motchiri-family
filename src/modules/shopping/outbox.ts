@@ -53,7 +53,10 @@ export function coalesce(ops: readonly OutboxOp[], op: NewOutboxOp, locked: numb
   }
   if (op.kind === "patch_entry") {
     const prev = ops.find((o): o is Extract<OutboxOp, { kind: "patch_entry" }> => o.kind === "patch_entry" && o.id === op.id && free(o));
-    if (prev) return { add: null, put: [{ ...prev, patch: { ...prev.patch, ...op.patch }, at: op.at }], remove: [] };
+    if (prev) {
+      const name = op.name ?? prev.name;
+      return { add: null, put: [{ ...prev, patch: { ...prev.patch, ...op.patch }, at: op.at, ...(name !== undefined ? { name } : {}) }], remove: [] };
+    }
   }
   return { add: op, put: [], remove: [] };
 }
@@ -61,4 +64,12 @@ export function coalesce(ops: readonly OutboxOp[], op: NewOutboxOp, locked: numb
 /** 未同期の件数(L-20): 行列の宛先の数。同じ行への変更は1件、メモは1件 */
 export function pendingCount(ops: readonly OutboxOp[]): number {
   return new Set(ops.map((o) => (o.kind === "set_memo" ? "memo" : o.id))).size;
+}
+
+export const RESEND_BASE_MS = 3_000;
+export const RESEND_MAX_MS = 30_000;
+/** 続けて failures 回(1 以上)送れなかったあとの待ち: 3・6・12・24・30・30… 秒(OD-stock-feedback-10 A) */
+export function resendDelay(failures: number): number {
+  const exp = Math.min(Math.max(failures, 1) - 1, 10);
+  return Math.min(RESEND_BASE_MS * 2 ** exp, RESEND_MAX_MS);
 }

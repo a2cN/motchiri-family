@@ -32,7 +32,8 @@ export type EntryPatch = Partial<{ isChecked: boolean; isDismissed: boolean; del
 /** 送信待ち行列の1件(ADR 0004 §3)。op は「その値にする」形だけ */
 export type OutboxOp =
   | { seq: number; kind: "insert_manual"; id: string; name: string; at: string }
-  | { seq: number; kind: "patch_entry"; id: string; patch: EntryPatch; at: string }
+  /** name は積んだときの行の名前(通知の文のためだけ。サーバーには送らない)。前の版が端末に残した op には無い */
+  | { seq: number; kind: "patch_entry"; id: string; patch: EntryPatch; at: string; name?: string }
   | { seq: number; kind: "set_memo"; body: string; at: string };
 export type NewOutboxOp = OutboxOp extends infer T ? (T extends OutboxOp ? Omit<T, "seq"> : never) : never;
 
@@ -50,6 +51,10 @@ export type ShoppingSnapshot = {
   pendingCount: number;
   /** 端末に写しがあるか(まだ1度も同期していなければ false) */
   hasLocalCopy: boolean;
+  /** 端末の写しの読み込み(init)が終わった。読めなかったときも true */
+  localLoaded: boolean;
+  /** このセッションで書いた買い物メモの保存の状態(docs/design/stock-feedback/) */
+  memoSave: "idle" | "saving" | "on_device" | "sent";
 };
 
 /** 端末のデータ(写しと行列)への1回の書き込み。1つのトランザクションでまとめる */

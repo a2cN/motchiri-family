@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ShoppingApi } from "@/lib/supabase/shopping";
 import type { ShoppingChange } from "@/lib/supabase/realtime";
 import type { StockFailure, StockResult } from "@/lib/supabase/stock";
@@ -7,6 +7,11 @@ import { MemoryShoppingLocal } from "./memory-local";
 import type { EntryPatch, ShoppingListEntry, ShoppingMemo } from "./types";
 
 const flush = async () => {
+  // 偽の時計のテストでは、時計を進めずに待ちの処理だけを流す
+  if (vi.isFakeTimers()) {
+    for (let i = 0; i < 12; i++) await vi.advanceTimersByTimeAsync(0);
+    return;
+  }
   for (let i = 0; i < 12; i++) await new Promise((r) => setTimeout(r, 0));
 };
 
@@ -103,7 +108,10 @@ type H = {
   names: () => string[];
 };
 const live: ShoppingStore[] = [];
-afterEach(() => live.splice(0).forEach((s) => s.stop()));
+afterEach(() => {
+  live.splice(0).forEach((s) => s.stop());
+  vi.useRealTimers();
+});
 
 async function setup(opts: { rows?: Array<[string, Partial<ShoppingListEntry>]>; online?: boolean; local?: MemoryShoppingLocal } = {}): Promise<H> {
   const server = new FakeShoppingServer();
@@ -433,5 +441,290 @@ describe("品物の削除の控え(ShoppingHooks)", () => {
   it("オフラインでは戻せない", async () => {
     const h = await setup({ online: false });
     expect(await h.store.restoreEntries([])).toBe(false);
+  });
+});
+
+describe("拒まれた送信の名前(F5。OD-stock-shopping-02 (6)、OD-stock-feedback-11 A)", () => {
+  it("手入力の追加が拒まれたら、通知の名前は足した名前(行列から消したあとでも空にならない)", async () => {
+    const h = await setup();
+    h.server.failures.push("forbidden");
+    expect(h.store.addManual("豆腐")).toEqual({ ok: true });
+    await flush();
+    expect(h.notices).toEqual([{ kind: "save_failed", itemName: "豆腐" }]);
+    expect(h.store.getSnapshot().pendingCount).toBe(0);
+  });
+  it("手入力の追加が拒まれたら、同じ行の後続の変更も取り下げ、通知は品物について1回だけ", async () => {
+    const h = await setup();
+    h.store.setOnline(false);
+    h.store.addManual("豆腐");
+    h.store.toggle("new-1");
+    expect(h.store.getSnapshot().pendingCount).toBe(1);
+    h.server.failures.push("forbidden");
+    h.store.setOnline(true);
+    await flush();
+    expect(h.notices).toEqual([{ kind: "save_failed", itemName: "豆腐" }]);
+    expect(h.server.calls.filter((c) => c.startsWith("patchEntry"))).toEqual([]);
+    expect(h.store.getSnapshot().pendingCount).toBe(0);
+    expect(h.names()).toEqual([]);
+  });
+  it("既存の行の変更が拒まれたら、その行の名前", async () => {
+    const h = await setup({ rows: [["しょうゆ", {}]] });
+    h.server.failures.push("forbidden");
+    h.store.toggle("しょうゆ");
+    await flush();
+    expect(h.notices).toEqual([{ kind: "save_failed", itemName: "しょうゆ" }]);
+  });
+  it("積んだときの名前を控える: 拒まれたあとに行が写しから消えても、名前が分かる", async () => {
+    const h = await setup({ rows: [["しょうゆ", {}]] });
+    h.store.setOnline(false);
+    h.store.toggle("しょうゆ");
+    // 相手が先に行を消した(写しに削除の印の行が届く)
+    h.send({ table: "shopping_list", row: { ...h.server.rows.get("しょうゆ")!, deletedAt: "2026-11-14T00:00:00.000900+00:00", updatedAt: "2026-11-14T00:00:00.000900+00:00" } });
+    h.server.failures.push("not_found");
+    h.store.setOnline(true);
+    await flush();
+    expect(h.notices).toEqual([{ kind: "save_failed", itemName: "しょうゆ" }]);
+  });
+  it("name の無い patch_entry(前の版が端末に残した op)は、写しの行の名前を使う", async () => {
+    const local = new MemoryShoppingLocal();
+    await local.commit({
+      list: [new FakeShoppingServer().add("牛乳")],
+      cursor: "2026-11-14T00:00:00.000100+00:00",
+      outboxAdd: [{ seq: 1, kind: "patch_entry", id: "牛乳", patch: { isChecked: true }, at: "2026-11-14T00:00:00Z" }],
+    });
+    const h = await setup({ local, online: false });
+    h.server.add("牛乳");
+    h.server.failures.push("forbidden");
+    h.store.setOnline(true);
+    await flush();
+    expect(h.notices).toEqual([{ kind: "save_failed", itemName: "牛乳" }]);
+  });
+  it("メモが拒まれたら「買い物メモ」", async () => {
+    const h = await setup();
+    h.server.failures.push("forbidden");
+    h.store.setMemo("あ");
+    await new Promise((r) => setTimeout(r, 700));
+    await flush();
+    expect(h.notices).toEqual([{ kind: "save_failed", itemName: "買い物メモ" }]);
+  });
+  it("名前がどうしても分からない op は「買い物リスト」(OD-stock-feedback-11 A)", async () => {
+    const local = new MemoryShoppingLocal();
+    await local.commit({
+      cursor: "2026-11-14T00:00:00.000100+00:00",
+      outboxAdd: [{ seq: 1, kind: "patch_entry", id: "ghost", patch: { isChecked: true }, at: "2026-11-14T00:00:00Z" }],
+    });
+    const h = await setup({ local, online: false });
+    h.server.failures.push("not_found");
+    h.store.setOnline(true);
+    await flush();
+    expect(h.notices).toEqual([{ kind: "save_failed", itemName: "買い物リスト" }]);
+  });
+});
+
+describe("端末の写しの読み込み(F7: localLoaded)", () => {
+  it("init のあと true", async () => {
+    const h = await setup();
+    expect(h.store.getSnapshot().localLoaded).toBe(true);
+  });
+  it("端末の写しが読めなかったときも true(写しなしで始める)", async () => {
+    const local = new MemoryShoppingLocal();
+    local.load = () => Promise.reject(new Error("idb"));
+    const h = await setup({ local, online: false });
+    expect(h.store.getSnapshot()).toMatchObject({ localLoaded: true, hasLocalCopy: false });
+  });
+  it("start の前は false", () => {
+    const store = new ShoppingStore("h1", { api: new FakeShoppingServer(), local: new MemoryShoppingLocal(), subscribe: () => () => {}, isOnline: () => true });
+    expect(store.getSnapshot().localLoaded).toBe(false);
+  });
+});
+
+describe("送り直しの間隔(F8。OD-stock-feedback-10 A)", () => {
+  /** 偽の時計で、通信の失敗を繰り返す。送った時刻(開始からの ms)を返す */
+  async function sendTimes(n: number) {
+    vi.useFakeTimers();
+    const h = await setup({ rows: [["卵", {}]] });
+    const t0 = Date.now();
+    const times: number[] = [];
+    const patch = h.server.patchEntry.bind(h.server);
+    h.server.patchEntry = async (id, p) => {
+      times.push(Date.now() - t0);
+      h.server.failures.push("network");
+      return patch(id, p);
+    };
+    h.server.failures.push("network");
+    h.store.toggle("卵");
+    await flush();
+    for (let i = 0; i < 400 && times.length < n; i++) await vi.advanceTimersByTimeAsync(500);
+    return { h, times };
+  }
+
+  it("通信の失敗のあと、3・6・12 秒と間隔を倍にして送り直し、30 秒を超えない", async () => {
+    const { times } = await sendTimes(7);
+    const gaps = times.slice(1).map((t, i) => t - times[i]);
+    // 30 秒ごとの定期の同期(POLL_INTERVAL_MS)は送り直しより優先して走るので、4つ目からは定期の同期の時刻に当たりうる。
+    // 3・6・12・24・30 の列そのものは outbox.test.ts の resendDelay で確かめる
+    expect(gaps.slice(0, 3)).toEqual([3000, 6000, 12000]);
+    for (const g of gaps.slice(3)) expect(g).toBeLessThanOrEqual(30000);
+    expect(gaps.slice(3).every((g) => g >= 3000)).toBe(true);
+  });
+  it("失敗のあと約3秒で DB に届く(評価役の F8: 約28秒かかっていた)", async () => {
+    vi.useFakeTimers();
+    const h = await setup({ rows: [["卵", {}]] });
+    h.server.failures.push("network");
+    h.store.toggle("卵");
+    await flush();
+    expect(h.server.rows.get("卵")?.isChecked).toBe(false);
+    await vi.advanceTimersByTimeAsync(2900);
+    expect(h.server.rows.get("卵")?.isChecked).toBe(false);
+    await vi.advanceTimersByTimeAsync(200);
+    await flush();
+    expect(h.server.rows.get("卵")?.isChecked).toBe(true);
+    expect(h.store.getSnapshot().pendingCount).toBe(0);
+  });
+  it("送れたら数え直す: 次の失敗は3秒から", async () => {
+    vi.useFakeTimers();
+    const h = await setup({ rows: [["卵", {}], ["米", {}]] });
+    h.server.failures.push("network", "network");
+    h.store.toggle("卵");
+    await flush();
+    await vi.advanceTimersByTimeAsync(3100); // 1回目の失敗の送り直しも失敗(2回目の失敗)
+    await flush();
+    await vi.advanceTimersByTimeAsync(6100); // 3回目で送れる
+    await flush();
+    expect(h.server.rows.get("卵")?.isChecked).toBe(true);
+    h.server.failures.push("network");
+    h.store.toggle("米");
+    await flush();
+    await vi.advanceTimersByTimeAsync(3100);
+    await flush();
+    expect(h.server.rows.get("米")?.isChecked).toBe(true);
+  });
+  it("電波が戻ったとき(online)は、待たずにすぐ送り、数え直す", async () => {
+    vi.useFakeTimers();
+    const h = await setup({ rows: [["卵", {}]] });
+    h.server.failures.push("network", "network");
+    h.store.toggle("卵");
+    await flush();
+    await vi.advanceTimersByTimeAsync(3100); // 2回目の失敗。次は6秒後
+    await flush();
+    h.store.setOnline(false);
+    h.store.setOnline(true);
+    await flush();
+    expect(h.server.rows.get("卵")?.isChecked).toBe(true);
+  });
+  it("画面が表に戻ったとき・Realtime が subscribed になったときも、待たずに送る", async () => {
+    vi.useFakeTimers();
+    const h = await setup({ rows: [["卵", {}]] });
+    h.server.failures.push("network");
+    h.store.toggle("卵");
+    await flush();
+    h.status("subscribed");
+    await flush();
+    expect(h.server.rows.get("卵")?.isChecked).toBe(true);
+  });
+  it("オフラインにしたら、タイマーでは送らない。stop のあとも送らない", async () => {
+    vi.useFakeTimers();
+    const h = await setup({ rows: [["卵", {}]] });
+    h.server.failures.push("network");
+    h.store.toggle("卵");
+    await flush();
+    h.store.setOnline(false);
+    const calls = h.server.calls.length;
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(h.server.calls.length).toBe(calls);
+    h.store.setOnline(true); // 戻れば online の出来事で送る
+    h.server.failures.push("network");
+    await flush();
+    h.store.stop();
+    const after = h.server.calls.length;
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(h.server.calls.length).toBe(after);
+  });
+  it("拒まれた op ではタイマーを置かない(送り直すものが無い)", async () => {
+    vi.useFakeTimers();
+    const h = await setup({ rows: [["卵", {}]] });
+    h.server.failures.push("forbidden");
+    h.store.toggle("卵");
+    await flush();
+    const calls = h.server.calls.length;
+    expect(h.notices).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(h.server.calls.length).toBe(calls);
+  });
+});
+
+describe("自動保存の表示の状態(memoSave。OD-stock-feedback-08 A)", () => {
+  it("書く前は idle", async () => {
+    const h = await setup();
+    expect(h.store.getSnapshot().memoSave).toBe("idle");
+  });
+  it("打った直後は saving → 端末に書いたら on_device → 送れたら sent", async () => {
+    const h = await setup();
+    h.store.setMemo("あ");
+    expect(h.store.getSnapshot().memoSave).toBe("saving");
+    await flush();
+    expect(h.store.getSnapshot().memoSave).toBe("on_device");
+    await new Promise((r) => setTimeout(r, 700));
+    await flush();
+    expect(h.server.memo.body).toBe("あ");
+    expect(h.store.getSnapshot().memoSave).toBe("sent");
+  });
+  it("オフラインでは on_device のまま。電波が戻って送れたら sent", async () => {
+    const h = await setup({ online: true });
+    h.store.setOnline(false);
+    h.store.setMemo("あ");
+    await flush();
+    expect(h.store.getSnapshot().memoSave).toBe("on_device");
+    h.store.setOnline(true);
+    await flush();
+    expect(h.store.getSnapshot().memoSave).toBe("sent");
+  });
+  it("端末への書き込みが失敗したら、書けたとは言わず saving のまま(電波があれば送れて sent)", async () => {
+    const local = new MemoryShoppingLocal();
+    local.commit = () => Promise.reject(new Error("quota"));
+    const h = await setup({ local });
+    h.store.setOnline(false);
+    h.store.setMemo("あ");
+    await flush();
+    expect(h.store.getSnapshot().memoSave).toBe("saving");
+  });
+  it("サーバーに拒まれたら idle に戻る(F5 の通知が出る)", async () => {
+    const h = await setup();
+    h.server.failures.push("forbidden");
+    h.store.setMemo("あ");
+    await new Promise((r) => setTimeout(r, 700));
+    await flush();
+    expect(h.store.getSnapshot().memoSave).toBe("idle");
+  });
+  it("続けて打つと、古い set_memo が送れても、新しいものが行列にあれば on_device(次の送信の直前に見る)", async () => {
+    const h = await setup();
+    h.store.setOnline(false);
+    h.store.setMemo("あ");
+    await flush();
+    h.store.setOnline(true);
+    const set = h.server.setMemo.bind(h.server);
+    const seen: string[] = [];
+    let typed = false;
+    h.server.setMemo = async (hh, body) => {
+      seen.push(`${body}:${h.store.getSnapshot().memoSave}`);
+      if (!typed) {
+        typed = true;
+        h.store.setMemo(body + "い"); // 送っている間に次の文字を打つ
+        await flush();
+      }
+      return set(hh, body);
+    };
+    await flush();
+    await flush();
+    // 1回目の送信中(「あ」を送っている間に「あい」を打った)は、最新の「あい」が端末に書けているので on_device
+    // 2回目(「あい」を送る直前)も on_device。送り終えて初めて sent
+    expect(seen).toEqual(["あ:on_device", "あい:on_device"]);
+    expect(h.store.getSnapshot().memoSave).toBe("sent");
+  });
+  it("送れていないメモを、別の世帯の store には持ち越さない: 新しい store は idle(このセッションで書いたものだけ)", async () => {
+    const local = new MemoryShoppingLocal();
+    await local.commit({ cursor: "2026-11-14T00:00:00.000100+00:00", outboxAdd: [{ seq: 1, kind: "set_memo", body: "前の版", at: "2026-11-14T00:00:00Z" }] });
+    const h = await setup({ local, online: false });
+    expect(h.store.getSnapshot().memoSave).toBe("idle");
   });
 });

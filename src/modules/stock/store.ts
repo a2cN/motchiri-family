@@ -356,6 +356,14 @@ export class StockStore {
   // ---- 読み込み(規則 7) ----
   private async refresh(): Promise<void> {
     if (this.stopped) return;
+    // 電波が無いと分かっているときは、送らずにすぐ「電波がありません」にする(F7。stock-feedback)。読み込めたあとは画面の値をそのまま残す。戻れば setOnline(true) が読み直す
+    if (this.connection === "offline") {
+      if (this.load !== "ready") {
+        this.load = "error";
+        this.emit();
+      }
+      return;
+    }
     if (this.loading) {
       this.refreshAgain = true;
       return;

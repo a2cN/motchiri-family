@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyOps, coalesce, pendingCount } from "./outbox";
+import { RESEND_BASE_MS, RESEND_MAX_MS, applyOps, coalesce, pendingCount, resendDelay } from "./outbox";
 import type { OutboxOp, ShoppingListEntry } from "./types";
 
 const H = "h1";
@@ -71,5 +71,29 @@ describe("pendingCount(L-20: 宛先の数)", () => {
   it("同じ行への変更は1件、メモは1件", () => {
     expect(pendingCount([patch(1, "a", { isChecked: true }), patch(2, "a", { isDismissed: true }), patch(3, "b", {}), { seq: 4, kind: "set_memo", body: "", at: "t" }])).toBe(3);
     expect(pendingCount([])).toBe(0);
+  });
+});
+
+describe("resendDelay(F8: 送れなかったあとの待ち。OD-stock-feedback-10 A)", () => {
+  it("3秒から倍々で、30秒が上限(3・6・12・24・30・30・30 秒)", () => {
+    expect([1, 2, 3, 4, 5, 6, 7].map(resendDelay)).toEqual([3000, 6000, 12000, 24000, 30000, 30000, 30000]);
+    expect(RESEND_BASE_MS).toBe(3000);
+    expect(RESEND_MAX_MS).toBe(30000);
+  });
+  it("極端に大きな回数でも上限を超えない", () => {
+    expect(resendDelay(1000)).toBe(30000);
+  });
+});
+
+describe("coalesce は patch_entry の name を保つ(F5)", () => {
+  it("同じ行の patch_entry をまとめても、積んだときの名前が残る", () => {
+    const ops: OutboxOp[] = [{ seq: 1, kind: "patch_entry", id: "a", patch: { isChecked: true }, at: "t1", name: "豆腐" }];
+    const plan = coalesce(ops, { kind: "patch_entry", id: "a", patch: { isChecked: false }, at: "t2", name: "豆腐" }, null);
+    expect(plan.put[0]).toMatchObject({ seq: 1, patch: { isChecked: false }, name: "豆腐" });
+  });
+  it("後の op に名前が無くても、前の op の名前を残す", () => {
+    const ops: OutboxOp[] = [{ seq: 1, kind: "patch_entry", id: "a", patch: { isChecked: true }, at: "t1", name: "豆腐" }];
+    const plan = coalesce(ops, { kind: "patch_entry", id: "a", patch: { isChecked: false }, at: "t2" }, null);
+    expect(plan.put[0]).toMatchObject({ name: "豆腐" });
   });
 });

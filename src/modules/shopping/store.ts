@@ -7,7 +7,7 @@ import { TimeoutError, withTimeout } from "@/lib/timing";
 import type { RegisterResult, ShoppingHooks, UndoHandle } from "@/modules/stock/store";
 import type { RegistrationInput } from "@/modules/stock/registration";
 import { MemoryShoppingLocal } from "./memory-local";
-import { applyOps, coalesce, pendingCount } from "./outbox";
+import { applyOps, coalesce, pendingCount, resendDelay } from "./outbox";
 import { hasVisibleName, listView } from "./list-view";
 import type {
   CheckInResult, CheckInSubmission, EntryPatch, ItemName, NewOutboxOp, OutboxOp, ShoppingListEntry, ShoppingLocal, ShoppingMemo, ShoppingSnapshot,
@@ -21,6 +21,8 @@ export const SHOPPING_REQUEST_TIMEOUT_MS = 10_000;
 /** 差分の取り込みの重なり(L-13)。トランザクションの始まりの時刻で付く updated_at の取り違えを吸収する */
 export const PULL_OVERLAP_MS = 60_000;
 const POLL_INTERVAL_MS = 30_000;
+/** 拒まれた送信の名前がどうしても分からないときの名詞(OD-stock-feedback-11 A: 「買い物リストを保存できませんでした」) */
+export const UNKNOWN_ENTRY_NAME = "買い物リスト";
 /** メモは打つたびに送らない(最後の1つにまとめて送る) */
 const MEMO_FLUSH_DELAY_MS = 600;
 /** サーバーの行が届けば必ず置き換わる、端末で作った行の更新時刻 */
@@ -58,6 +60,15 @@ export class ShoppingStore implements ShoppingHooks {
   private candidates: ItemName[] = [];
   private nextSeq = 1;
   private lockedSeq: number | null = null;
+  /** 端末の写しの読み込みが終わった(F7) */
+  private localLoaded = false;
+  /** このセッションで買い物メモを書いたか(自動保存の表示。拒まれたら false に戻す) */
+  private memoTouched = false;
+  /** 端末に書き終えた set_memo の seq */
+  private memoOnDevice = new Set<number>();
+  /** 続けて送れなかった回数(F8)と、送り直しのタイマー */
+  private sendFailures = 0;
+  private resendTimer: ReturnType<typeof setTimeout> | null = null;
 
   private load: "loading" | "ready" | "error" = "loading";
   private connection: ShoppingSnapshot["connection"];
@@ -130,11 +141,35 @@ export class ShoppingStore implements ShoppingHooks {
       candidates: this.candidates,
       pendingCount: pendingCount(this.outbox),
       hasLocalCopy: this.cursor !== null,
+      localLoaded: this.localLoaded,
+      memoSave: this.memoSaveState(),
     };
+  }
+  /** 自動保存の表示の状態。行列の最新の set_memo が端末に書けたか、サーバーが受け取ったか */
+  private memoSaveState(): ShoppingSnapshot["memoSave"] {
+    if (!this.memoTouched) return "idle";
+    const latest = [...this.outbox].reverse().find((o) => o.kind === "set_memo");
+    if (!latest) return "sent";
+    return this.memoOnDevice.has(latest.seq) ? "on_device" : "saving";
   }
   /** 写しへの書き込み(順番どおりに1つずつ)。失敗しても画面は止めない(端末のデータは補助。正本はサーバー) */
   private persist(change: Parameters<ShoppingLocal["commit"]>[0]): void {
-    this.commitChain = this.commitChain.then(() => this.local.commit(change)).catch(() => undefined);
+    this.commitChain = this.commitChain
+      .then(() => this.local.commit(change))
+      .then(
+        () => {
+          // 端末に書き終えた set_memo を控える(書き込みが失敗したら控えない = 自動保存の表示は「書けた」と言わない)
+          let wrote = false;
+          for (const o of [...(change.outboxAdd ?? []), ...(change.outboxPut ?? [])]) {
+            if (o.kind === "set_memo") {
+              this.memoOnDevice.add(o.seq);
+              wrote = true;
+            }
+          }
+          if (wrote) this.emit();
+        },
+        () => undefined,
+      );
   }
 
   // ---- 開始と終了 ----
@@ -151,7 +186,7 @@ export class ShoppingStore implements ShoppingHooks {
       const onOnline = () => this.setOnline(true);
       const onOffline = () => this.setOnline(false);
       const onVisible = () => {
-        if (document.visibilityState === "visible") void this.syncIfOnline();
+        if (document.visibilityState === "visible") this.syncFresh();
       };
       window.addEventListener("online", onOnline);
       window.addEventListener("offline", onOffline);
@@ -171,6 +206,7 @@ export class ShoppingStore implements ShoppingHooks {
     this.started = false;
     if (this.memoTimer) clearTimeout(this.memoTimer);
     this.memoTimer = null;
+    this.clearResend();
     this.unsubscribeChannel?.();
     this.unsubscribeChannel = null;
     if (this.interval) clearInterval(this.interval);
@@ -205,6 +241,7 @@ export class ShoppingStore implements ShoppingHooks {
     if (this.candidates.length === 0) this.candidates = saved.candidates;
     this.cursor ??= saved.cursor;
     if (this.cursor !== null) this.load = "ready";
+    this.localLoaded = true;
     this.emit();
     void this.syncIfOnline();
   }
@@ -215,10 +252,13 @@ export class ShoppingStore implements ShoppingHooks {
         this.connection = "online";
         this.emit();
       }
-      void this.syncIfOnline();
-    } else if (this.connection !== "offline") {
-      this.connection = "offline";
-      this.emit();
+      this.syncFresh();
+    } else {
+      this.clearResend();
+      if (this.connection !== "offline") {
+        this.connection = "offline";
+        this.emit();
+      }
     }
   }
   private onChannelStatus(status: ChannelStatus): void {
@@ -228,7 +268,7 @@ export class ShoppingStore implements ShoppingHooks {
         this.connection = "online";
         this.emit();
       }
-      void this.syncIfOnline();
+      this.syncFresh();
     } else if ((status === "reconnecting" || status === "denied") && this.connection === "online") {
       this.connection = "reconnecting";
       this.emit();
@@ -240,11 +280,22 @@ export class ShoppingStore implements ShoppingHooks {
   syncNow(): Promise<void> {
     return this.syncIfOnline();
   }
+  /** 電波の復帰・画面の再表示・再購読のきっかけ: 送り直しの間隔を数え直して、すぐ同期する(F8) */
+  private syncFresh(): Promise<void> {
+    this.sendFailures = 0;
+    return this.syncIfOnline();
+  }
+  private clearResend(): void {
+    if (this.resendTimer) clearTimeout(this.resendTimer);
+    this.resendTimer = null;
+  }
   private syncIfOnline(): Promise<void> {
     if (this.stopped || this.connection === "offline") return Promise.resolve();
     return this.sync();
   }
   private sync(): Promise<void> {
+    // どのきっかけの同期も、待っている送り直しより優先する(終わりに、送れなければまた置く)
+    this.clearResend();
     if (this.syncPromise) {
       this.syncAgain = true;
       return this.syncPromise;
@@ -252,11 +303,17 @@ export class ShoppingStore implements ShoppingHooks {
     const run = (async () => {
       try {
         await this.initDone;
+        let sent: "done" | "blocked";
         do {
           this.syncAgain = false;
-          await this.flush();
+          sent = await this.flush();
           await this.pull();
         } while (this.syncAgain && !this.stopped && this.connection !== "offline");
+        // 通信の失敗・時間切れで送れなかった: 3 秒から倍々(上限 30 秒)で送り直す(F8)。拒まれた op は行列から消えるので置かない
+        if (sent === "blocked" && !this.stopped && this.connection !== "offline") {
+          this.sendFailures += 1;
+          this.resendTimer = setTimeout(() => void this.syncIfOnline(), resendDelay(this.sendFailures));
+        }
       } finally {
         this.syncPromise = null;
       }
@@ -273,33 +330,44 @@ export class ShoppingStore implements ShoppingHooks {
     }
   }
 
-  /** 行列を古い順に1件ずつ送る。通信の失敗は止めて残す。拒まれた op は捨てて知らせる(行列が永久に詰まらないため) */
-  private async flush(): Promise<void> {
+  /** 行列を古い順に1件ずつ送る。通信の失敗は止めて残す("blocked")。拒まれた op は捨てて知らせる(行列が永久に詰まらないため) */
+  private async flush(): Promise<"done" | "blocked"> {
     while (!this.stopped && this.connection !== "offline") {
       const op = this.outbox[0];
-      if (!op) return;
+      if (!op) return "done";
       this.lockedSeq = op.seq;
       const result = await this.send(op);
       this.lockedSeq = null;
       if (result.ok) {
-        this.dropOp(op.seq, result.rows, result.memo);
+        this.sendFailures = 0;
+        this.dropOps([op.seq], result.rows, result.memo);
         continue;
       }
-      if (result.reason === "network" || result.reason === "timeout") return;
-      this.dropOp(op.seq, []);
-      this.notify({ kind: "save_failed", itemName: this.nameOfOp(op) });
+      if (result.reason === "network" || result.reason === "timeout") return "blocked";
+      // 拒まれた(F5): 名前は行列から消す前に引く。手入力の追加が拒まれたら、サーバーに行が無いので、同じ行の後続の変更も取り下げて、知らせは1回
+      const name = this.nameOfOp(op);
+      const seqs = [op.seq];
+      if (op.kind === "insert_manual") {
+        for (const o of this.outbox) if (o.kind === "patch_entry" && o.id === op.id) seqs.push(o.seq);
+      }
+      if (op.kind === "set_memo" && !this.outbox.some((o) => o.kind === "set_memo" && o.seq !== op.seq)) this.memoTouched = false;
+      this.dropOps(seqs, []);
+      this.notify({ kind: "save_failed", itemName: name });
     }
+    return "done";
   }
-  private dropOp(seq: number, rows: ShoppingListEntry[], memo?: ShoppingMemo): void {
-    this.outbox = this.outbox.filter((o) => o.seq !== seq);
+  private dropOps(seqs: number[], rows: ShoppingListEntry[], memo?: ShoppingMemo): void {
+    const gone = new Set(seqs);
+    this.outbox = this.outbox.filter((o) => !gone.has(o.seq));
     for (const r of rows) this.copy.set(r.id, r);
     if (memo) this.memoCopy = memo;
-    this.persist({ list: rows, memo, outboxRemove: [seq] });
+    this.persist({ list: rows, memo, outboxRemove: seqs });
     this.emit();
   }
   private nameOfOp(op: OutboxOp): string {
+    if (op.kind === "insert_manual") return op.name;
     if (op.kind === "set_memo") return "買い物メモ";
-    return this.view().list.find((e) => e.id === op.id)?.name ?? "";
+    return op.name ?? this.view().list.find((e) => e.id === op.id)?.name ?? UNKNOWN_ENTRY_NAME;
   }
   private async send(op: OutboxOp): Promise<{ ok: true; rows: ShoppingListEntry[]; memo?: ShoppingMemo } | { ok: false; reason: StockFailure }> {
     if (op.kind === "insert_manual") {
@@ -375,6 +443,7 @@ export class ShoppingStore implements ShoppingHooks {
 
   // ---- 書き込みの入口(決まり 1) ----
   private enqueue(op: NewOutboxOp): void {
+    if (op.kind === "set_memo") this.memoTouched = true;
     const plan = coalesce(this.outbox, op, this.lockedSeq);
     const add: OutboxOp[] = plan.add ? [{ ...plan.add, seq: this.nextSeq++ } as OutboxOp] : [];
     const removed = new Set(plan.remove);
@@ -401,7 +470,7 @@ export class ShoppingStore implements ShoppingHooks {
   toggle(id: string): void {
     const e = this.entryOf(id);
     if (!e) return;
-    this.enqueue({ kind: "patch_entry", id, patch: { isChecked: !e.isChecked }, at: this.at() });
+    this.enqueue({ kind: "patch_entry", id, patch: { isChecked: !e.isChecked }, at: this.at(), name: e.name });
   }
   /** 自動の行 → 外した印、手入力の行 → 削除の印。「元に戻す」は印を外すだけ(並びも戻る) */
   dismiss(id: string): UndoHandle | null {
@@ -410,14 +479,14 @@ export class ShoppingStore implements ShoppingHooks {
     const manual = e.source === "manual";
     const patch: EntryPatch = manual ? { deleted: true } : { isDismissed: true };
     const inverse: EntryPatch = manual ? { deleted: false } : { isDismissed: false };
-    this.enqueue({ kind: "patch_entry", id, patch, at: this.at() });
+    this.enqueue({ kind: "patch_entry", id, patch, at: this.at(), name: e.name });
     let undone = false;
     return {
       label: `${e.name}を外しました`,
       undo: () => {
         if (undone) return;
         undone = true;
-        this.enqueue({ kind: "patch_entry", id, patch: inverse, at: this.at() });
+        this.enqueue({ kind: "patch_entry", id, patch: inverse, at: this.at(), name: e.name });
       },
     };
   }
