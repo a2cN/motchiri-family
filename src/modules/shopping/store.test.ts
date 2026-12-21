@@ -499,6 +499,45 @@ describe("拒まれた送信の名前(F5。OD-stock-shopping-02 (6)、OD-stock-f
     await flush();
     expect(h.notices).toEqual([{ kind: "save_failed", itemName: "牛乳" }]);
   });
+  it("既存の行を続けて変えて拒まれても、通知は品物について1回(評価役 F3、AC-04)", async () => {
+    const h = await setup({ rows: [["しょうゆ", {}]] });
+    h.server.failures.push("forbidden", "forbidden", "forbidden");
+    // 最初の送信が返る前に、続けて変える(送っている op は行列の中で固定されるので、後続は別の op になる)
+    const patch = h.server.patchEntry.bind(h.server);
+    h.server.patchEntry = async (id, p) => {
+      await new Promise((r) => setTimeout(r, 30));
+      return patch(id, p);
+    };
+    h.store.toggle("しょうゆ");
+    await new Promise((r) => setTimeout(r, 10));
+    h.store.toggle("しょうゆ");
+    h.store.toggle("しょうゆ");
+    await new Promise((r) => setTimeout(r, 200));
+    await flush();
+    expect(h.notices).toEqual([{ kind: "save_failed", itemName: "しょうゆ" }]);
+    expect(h.store.getSnapshot().pendingCount).toBe(0);
+  });
+  it("別の品物の変更は、取り下げない(同じ行だけ)", async () => {
+    const h = await setup({ rows: [["しょうゆ", {}], ["牛乳", {}]] });
+    h.server.failures.push("forbidden");
+    h.store.toggle("しょうゆ");
+    h.store.toggle("牛乳");
+    await flush();
+    await flush();
+    expect(h.notices).toEqual([{ kind: "save_failed", itemName: "しょうゆ" }]);
+    expect(h.server.calls.filter((c) => c.startsWith("patchEntry")).length).toBe(2);
+  });
+  it("メモを打っている間は memoWaiting、送る時機が来たら false(評価役 F2: 待ちを「送れない」に数えない)", async () => {
+    const h = await setup();
+    h.store.setMemo("あ");
+    expect(h.store.getSnapshot().memoWaiting).toBe(true);
+    await new Promise((r) => setTimeout(r, 300));
+    h.store.setMemo("あい");
+    await new Promise((r) => setTimeout(r, 400));
+    expect(h.store.getSnapshot().memoWaiting).toBe(true); // 打ち直したので、待ちは数え直し
+    await new Promise((r) => setTimeout(r, 400));
+    expect(h.store.getSnapshot().memoWaiting).toBe(false);
+  });
   it("メモが拒まれたら「買い物メモ」", async () => {
     const h = await setup();
     h.server.failures.push("forbidden");

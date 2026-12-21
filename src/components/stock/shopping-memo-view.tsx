@@ -13,11 +13,12 @@ import { useAfterDelay } from "./stock-provider";
 
 export function ShoppingMemoView() {
   const { store, snapshot } = useShopping();
-  const { load, connection, hasLocalCopy, localLoaded, memo, memoSave, pendingCount } = snapshot;
+  const { load, connection, hasLocalCopy, localLoaded, memo, memoSave, memoWaiting, pendingCount } = snapshot;
   const offline = connection === "offline";
   const showLoadingText = useAfterDelay(load === "loading", 1000);
   // 電波はあるが1秒を超えて送れない: 「まだ送っていない変更 N件」を自動保存の表示と並べて出す(docs/design/stock-feedback/ の save-b-top-stuck。買い物リストと同じ条件)
-  const stuck = useAfterDelay(pendingCount > 0 && connection === "online", 1000);
+  // 打っている間の待ち(memoWaiting。送る前の 0.6 秒の待ち)は「送れない」ではないので数えない: 打ち続けると入力欄が下がって戻るため(評価役 F2)
+  const stuck = useAfterDelay(pendingCount > 0 && connection === "online" && !memoWaiting, 1000);
   const frame = { back: "list", backHref: shoppingListHref(), active: "shopping-list", title: "買い物メモ", widthClass: "max-w-[40rem]" } as const;
 
   // 電波が無く、端末に写しも無い: 正典の「ローカルが空」のカード(stock-shopping の States。名詞だけ「買い物メモ」)。「読み込んでいます…」を出し続けない

@@ -116,6 +116,42 @@ test("F5: メモが拒まれたら「買い物メモを保存できませんで�
   await expect(page.locator("[data-memo-save]")).toHaveAttribute("data-memo-save", "none", wait); // 空のときは幅 0 なので :visible では探さない
 });
 
+// 評価役 F3(rev 3): 既存の行を続けて変えて拒まれても、通知は1つ(AC-04)
+test("F3: 既存の行(しょうゆ)のチェックを続けて3回押して拒まれても、通知は1つ", async ({ page }, info) => {
+  await openShoppingList(page, info, 1, SUITE);
+  await expect(rowOf(page, "しょうゆ")).toBeVisible();
+  await rejectWrites(page, "shopping_list");
+  const cb = checkbox(page, "しょうゆ");
+  await cb.click();
+  await cb.click();
+  await cb.click();
+  await expect(page.getByText("しょうゆを保存できませんでした")).toHaveCount(1, wait);
+  await page.waitForTimeout(2000);
+  await expect(toasts(page).filter({ hasText: "しょうゆを保存できませんでした" })).toHaveCount(1);
+});
+
+// 評価役 F2(rev 3): 電波も通信も正常なら、打ち続けても「まだ送っていない変更」は出ず、入力欄は動かない
+test("F2(評価役): 通信が正常なまま3秒以上打ち続けても、「まだ送っていない変更」は出ず、入力欄の位置は変わらない", async ({ page }, info) => {
+  test.setTimeout(60_000);
+  await openMemo(page, info);
+  // 位置はページの中の位置で測る(押すと入力欄が見える所までスクロールするので、押したあとを基準にする)
+  const docTop = () => memoBox(page).evaluate((el) => el.getBoundingClientRect().top + window.scrollY);
+  await memoBox(page).click();
+  // 基準は自動保存の表示が出たあと(iPad は見出しの横の表示が2行に折り返して入力欄が下がる。承認済みの save-list-b-top-offline と同じ見た目なので、ここでは数えない)
+  await page.keyboard.type("あ", { delay: 0 });
+  await expect(note(page)).not.toHaveAttribute("data-memo-save", "none");
+  const top0 = await docTop();
+  let moved = 0;
+  for (let i = 0; i < 24; i++) {
+    await page.keyboard.type("あ", { delay: 0 });
+    await page.waitForTimeout(170); // 600ms 未満の間隔で打ち続ける(送る前の待ちが途切れない)
+    const y = await docTop();
+    if (Math.abs(y - top0) > 0.5) moved++;
+    await expect(page.getByText(/まだ送っていない変更/)).toHaveCount(0);
+  }
+  expect(moved).toBe(0);
+});
+
 // ---- F7: エラーが出るまでの時間 ----
 const FAIL_TABLES = "(shopping_list|shopping_memo|genre|location|unit|item|item_stock)";
 for (const [name, url] of [["買い物リスト", "stock/shopping-list/"], ["買い物メモ", "stock/shopping-memo/"], ["在庫登録", "stock/check-in/"]] as const) {
@@ -130,7 +166,11 @@ for (const [name, url] of [["買い物リスト", "stock/shopping-list/"], ["買
     test.info().annotations.push({ type: "F7", description: `${name}: ${elapsed}ms` });
     expect(elapsed).toBeLessThanOrEqual(3000);
     await page.unrouteAll({ behavior: "ignoreErrors" });
-    await page.getByRole("button", { name: "もう一度" }).click();
+    // 通信が戻ると、約3秒後の自動の送り直しで画面が自分から読み直すことがある(負荷の高いとき、押す前にボタンが消える)。残っていれば押す
+    await page
+      .getByRole("button", { name: "もう一度" })
+      .click({ timeout: 3_000 })
+      .catch(() => undefined);
     await expect(page.getByText("つながりませんでした")).toHaveCount(0, wait);
     await expect(page.locator("h1")).toBeVisible();
   });
@@ -159,7 +199,8 @@ test("F8: チェックの送信が通信の失敗で落ちても、約3秒で送
   expect(failed).toBeGreaterThanOrEqual(1); // 1回めは本当に落ちた
   const elapsed = okAt - started;
   test.info().annotations.push({ type: "F8", description: `${elapsed}ms` });
-  expect(elapsed).toBeGreaterThanOrEqual(2500); // すぐではなく、待ってから
+  // 下限は見ない: 数え直しのきっかけ(通信の状態の変化など)があれば 3 秒を待たずに送るのが設計どおり(OD-stock-feedback-10 A)。
+  // 続けて叩かないこと(3・6・12 秒と倍、30 秒を超えない)は単体(outbox.test.ts・store.test.ts)で確かめる
   expect(elapsed).toBeLessThanOrEqual(5000); // 約3秒(以前は約28秒)。負荷の高い全件の実行での遅れを見込む
   await expect(page.getByText("まだ送っていない変更")).toHaveCount(0, wait);
 });

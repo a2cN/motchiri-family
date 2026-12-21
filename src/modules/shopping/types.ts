@@ -55,6 +55,8 @@ export type ShoppingSnapshot = {
   localLoaded: boolean;
   /** このセッションで書いた買い物メモの保存の状態(docs/design/stock-feedback/) */
   memoSave: "idle" | "saving" | "on_device" | "sent";
+  /** 買い物メモを打っている途中で、まだ送る時機が来ていない(打つのをやめて待っている間。「送れない」ではない) */
+  memoWaiting: boolean;
 };
 
 /** 端末のデータ(写しと行列)への1回の書き込み。1つのトランザクションでまとめる */

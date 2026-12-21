@@ -110,11 +110,12 @@ function AddForm({
 
 export function ShoppingListView() {
   const { store, snapshot } = useShopping();
-  const { load, connection, hasLocalCopy, localLoaded, entries, memo, memoSave, candidates, pendingCount } = snapshot;
+  const { load, connection, hasLocalCopy, localLoaded, entries, memo, memoSave, memoWaiting, candidates, pendingCount } = snapshot;
   const offline = connection === "offline";
   const [name, setName] = useState("");
   const showLoadingText = useAfterDelay(load === "loading", 1000);
-  const stuck = useAfterDelay(pendingCount > 0 && connection === "online", 1000);
+  // 打っている間の待ち(memoWaiting)は「送れない」ではないので数えない(評価役 F2。iPad は横の欄でメモを打つ)
+  const stuck = useAfterDelay(pendingCount > 0 && connection === "online" && !memoWaiting, 1000);
 
   const frame = { back: "top", level: "top", active: "shopping-list", title: TITLE, widthClass: "max-w-5xl" } as const;
 

@@ -143,6 +143,7 @@ export class ShoppingStore implements ShoppingHooks {
       hasLocalCopy: this.cursor !== null,
       localLoaded: this.localLoaded,
       memoSave: this.memoSaveState(),
+      memoWaiting: this.memoTimer !== null,
     };
   }
   /** 自動保存の表示の状態。行列の最新の set_memo が端末に書けたか、サーバーが受け取ったか */
@@ -347,8 +348,9 @@ export class ShoppingStore implements ShoppingHooks {
       // 拒まれた(F5): 名前は行列から消す前に引く。手入力の追加が拒まれたら、サーバーに行が無いので、同じ行の後続の変更も取り下げて、知らせは1回
       const name = this.nameOfOp(op);
       const seqs = [op.seq];
-      if (op.kind === "insert_manual") {
-        for (const o of this.outbox) if (o.kind === "patch_entry" && o.id === op.id) seqs.push(o.seq);
+      // 既存の行の変更も同じ(続けて変えて拒まれたとき、後続の変更も同じ理由で拒まれる。通知は品物について1回: AC-04)
+      if (op.kind === "insert_manual" || op.kind === "patch_entry") {
+        for (const o of this.outbox) if (o.kind === "patch_entry" && o.id === op.id && o.seq !== op.seq) seqs.push(o.seq);
       }
       if (op.kind === "set_memo" && !this.outbox.some((o) => o.kind === "set_memo" && o.seq !== op.seq)) this.memoTouched = false;
       this.dropOps(seqs, []);
@@ -450,14 +452,18 @@ export class ShoppingStore implements ShoppingHooks {
     const put = new Map(plan.put.map((o) => [o.seq, o]));
     this.outbox = [...this.outbox.filter((o) => !removed.has(o.seq)).map((o) => put.get(o.seq) ?? o), ...add];
     this.persist({ outboxAdd: add, outboxPut: plan.put, outboxRemove: plan.remove });
-    this.emit();
-    if (this.connection === "offline") return;
-    if (op.kind === "set_memo") {
+    const online = this.connection !== "offline";
+    // 打っている途中の待ち(memoWaiting)は、画面に知らせる前に立てる(最初の1文字から「待っている」と見えるように)
+    if (online && op.kind === "set_memo") {
       if (this.memoTimer) clearTimeout(this.memoTimer);
-      this.memoTimer = setTimeout(() => void this.syncIfOnline(), MEMO_FLUSH_DELAY_MS);
-    } else {
-      void this.syncIfOnline();
+      this.memoTimer = setTimeout(() => {
+        this.memoTimer = null;
+        this.emit();
+        void this.syncIfOnline();
+      }, MEMO_FLUSH_DELAY_MS);
     }
+    this.emit();
+    if (online && op.kind !== "set_memo") void this.syncIfOnline();
   }
   private at(): string {
     return this.now().toISOString();
