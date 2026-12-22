@@ -1,6 +1,7 @@
 import { expect, test, type BrowserContextOptions, type Locator, type Page } from "@playwright/test";
 import { findBottomOverlap, findHorizontalOverflow, findSmallInputs, findSmallTapTargets } from "./checks";
 import { sql } from "./db";
+import { trackWrites } from "./shopping-helpers";
 import { openShoppingList, openSupply, resetMasters, resetShopping, seedStock, seedSupplies, stockHousehold } from "./stock-helpers";
 
 // 倉庫 run 3b(stock-shopping)の E2E(30_architecture.md Interfaces §12): 買い物リスト・買い物メモ・在庫登録・補充の目安・タブとサイドバー・R3-16。
@@ -122,6 +123,7 @@ test("自動で載る: いつもの・残量の目安 △(しょうゆ)が載り
 test("手入力: 追加・前後の空白を除く・同じ名前は足さず入力欄に残して知らせる・候補から選べる・外すと消える(元に戻せる)", async ({ page }, info) => {
   test.setTimeout(90_000); // DB の確かめ(CLI)が多く、並列の実行では 30 秒を超えることがある
   const h = stockHousehold(info, SUITE);
+  const settled = trackWrites(page);
   await openShoppingList(page, info);
   await addManual(page, "  豆乳 ");
   await expect(rowOf(page, "豆乳")).toContainText("手入力");
@@ -148,6 +150,7 @@ test("手入力: 追加・前後の空白を除く・同じ名前は足さず入
   await expect(rowOf(page, "豆乳")).toHaveCount(0);
   await page.getByRole("button", { name: "元に戻す" }).click();
   await expect(rowOf(page, "豆乳")).toBeVisible();
+  await settled(); // 「外す」と「元に戻す」が両方届いてから(DB の値だけでは、外すが届く前でも通る)
   await expect.poll(() => dbEntry(h, "豆乳")?.name).toBe("豆乳");
   await page.reload();
   await expect(rowOf(page, "豆乳")).toBeVisible();
@@ -407,6 +410,7 @@ test("検査: 買い物リスト・メモ・在庫登録で、横スクロール
 test("品物の削除: 自動の行(チェック済み)と同じ名前の手入力の行が消え、6秒の「元に戻す」でチェック・並びごと戻る。保存される", async ({ page }, info) => {
   const h = stockHousehold(info, SUITE);
   sql(`update public.item set is_regular = true where household_id = '${h}' and name = '牛乳'`);
+  const settled = trackWrites(page);
   await openShoppingList(page, info);
   await addManual(page, "納豆"); // 品物「納豆」と同じ名前の手入力の行
   await expect(rowOf(page, "納豆")).toBeVisible();
@@ -437,6 +441,7 @@ test("品物の削除: 自動の行(チェック済み)と同じ名前の手入�
   await expect(checkbox(page, "牛乳")).toBeChecked(); // チェックも戻る
   await expect(checkbox(page, "納豆")).not.toBeChecked();
   expect(await page.locator("main ul li").allInnerTexts()).toEqual(before); // 並びも戻る
+  await settled(); // 削除と「元に戻す」が両方届いてから(dbItem は削除済みも返すので、削除が届く前でも通る)
   await expect.poll(() => dbItem(h, "牛乳")?.id, wait).toBeTruthy();
   await expect.poll(() => dbEntry(h, "牛乳")?.is_checked, wait).toBe(true);
   await expect.poll(() => dbEntry(h, "牛乳")?.item_id, wait).toBe(dbItem(h, "牛乳")!.id);
