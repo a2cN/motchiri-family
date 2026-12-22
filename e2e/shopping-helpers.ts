@@ -96,3 +96,34 @@ export async function waitForServiceWorker(page: Page) {
     await expect.poll(controlled, { timeout: 15_000 }).toBe(true);
   }
 }
+
+/**
+ * 書き込み(REST の GET 以外)の送信中の数を数え始める。返す関数は、送信中が 0 で、端末の送信待ち(買い物の行列)も 0 の状態が
+ * 続けて2回(300ms 空けて)見えるまで待つ。再読み込みの前に使う。DB の値だけを見ると、削除が届く前の値でも通ってしまい、
+ * 送りかけの操作の途中で読み直して、負荷が高いときに落ちる(stock-shopping.spec の「手入力」「品物の削除」の不安定の原因)
+ */
+export function trackWrites(page: Page): () => Promise<void> {
+  let inflight = 0;
+  const isWrite = (r: { url(): string; method(): string }) => r.url().includes("/rest/v1/") && r.method() !== "GET" && r.method() !== "HEAD";
+  page.on("request", (r) => {
+    if (isWrite(r)) inflight += 1;
+  });
+  const done = (r: { url(): string; method(): string }) => {
+    if (isWrite(r)) inflight = Math.max(0, inflight - 1);
+  };
+  page.on("requestfinished", done);
+  page.on("requestfailed", done);
+  return async () => {
+    let calm = 0;
+    await expect
+      .poll(
+        async () => {
+          const outbox = (await localCounts(page))?.outbox ?? 0;
+          calm = inflight === 0 && outbox === 0 ? calm + 1 : 0;
+          return calm;
+        },
+        { timeout: 20_000, intervals: [300] },
+      )
+      .toBeGreaterThanOrEqual(2);
+  };
+}

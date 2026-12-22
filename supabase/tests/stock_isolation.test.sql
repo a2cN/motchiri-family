@@ -179,7 +179,8 @@ select throws_ok(
 
 -- ---- 5 更新時刻 ----
 update public.item_stock set quantity = 4, updated_at = '2000-01-01T00:00:00Z' where id = 'a3333333-0000-4000-8000-000000000003';
-select is((select updated_at = now() from public.item_stock where id = 'a3333333-0000-4000-8000-000000000003'), true, '更新時刻: 過去の値を送っても、サーバーの時刻になる');
+-- 同じ取引で前に更新した行は now() + 1 マイクロ秒になる(20261222120000_monotonic_updated_at.sql)。送った過去の値でないことを確かめる
+select is((select updated_at >= now() and updated_at < now() + interval '1 second' from public.item_stock where id = 'a3333333-0000-4000-8000-000000000003'), true, '更新時刻: 過去の値を送っても、サーバーの時刻(以降)になる');
 select is((select purchased_on = (now() at time zone 'Asia/Tokyo')::date from public.item_stock where id = 'a3333333-0000-4000-8000-000000000003'), true, '購入日の既定は日本時間の今日');
 
 -- ---- 7 チャンネルの読み取り(A1) ----
