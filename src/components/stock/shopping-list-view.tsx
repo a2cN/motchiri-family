@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -15,7 +15,7 @@ import { Card } from "./card";
 import { Frame } from "./frame";
 import { MemoEntryLink, MemoSaveNote, NoLocalCopyCard, OFFLINE_BODY, OfflineNote, PendingLine } from "./shopping-bits";
 import { useShopping } from "./shopping-provider";
-import { ShoppingRows } from "./shopping-rows";
+import { AFTER_REMOVE_MS, ShoppingRows } from "./shopping-rows";
 import { TabMenu, TabNameForm, TabStrip } from "./shopping-tabs";
 import { useAfterDelay } from "./stock-provider";
 
@@ -24,6 +24,8 @@ import { useAfterDelay } from "./stock-provider";
 // 品物・メモ・在庫登録は、開いているタブのもの。
 
 const TITLE = "買い物リスト";
+/** まとめて載せた直後に反応しない長さ。0.5 秒おいた二度押しでも、載ったばかりの行にチェックが付いた(評価役 F1。チェックは残量を変える) */
+const AFTER_AUTO_MS = 600;
 const MSG_TAB_LIMIT = `リストは${MAX_TABS}個までです`;
 
 /** 見えている方の入力欄にフォーカスを戻す(スマホは見出しの下、iPad 以上はリストの上) */
@@ -91,6 +93,17 @@ export function ShoppingListView() {
   const offline = connection === "offline";
   const [name, setName] = useState("");
   const [naming, setNaming] = useState<"new" | "rename" | null>(null);
+  // ボタンやカードが消えて下の物が動いた直後は、二度押しの2回目を、そこへ来た物に効かせない。
+  // 押した時刻(timeStamp)で比べる(描画が遅れても、間隔を正しく測る)。品物名の入力欄は止めない
+  const quietUntil = useRef(0);
+  const quiet = (ms: number) => {
+    quietUntil.current = performance.now() + ms;
+  };
+  const swallow = (e: React.MouseEvent) => {
+    if (e.timeStamp >= quietUntil.current || (e.target as Element).closest("form")) return;
+    e.preventDefault();
+    e.stopPropagation();
+  };
   // 打っている間の待ち(memoWaiting)は「送れない」ではないので数えない(評価役 F2。iPad は横の欄でメモを打つ)
   const stuck = useAfterDelay(pendingCount > 0 && connection === "online" && !memoWaiting, 1000);
 
@@ -128,9 +141,17 @@ export function ShoppingListView() {
   const undoable = (handle: UndoHandle | null) => {
     if (handle) notify(handle.label, { label: "元に戻す", onClick: handle.undo });
   };
+  const closeNaming = () => {
+    setNaming(null);
+    quiet(AFTER_REMOVE_MS);
+  };
+  const addAuto = () => {
+    quiet(AFTER_AUTO_MS);
+    undoable(store.addAuto());
+  };
   const submitTabName = (value: string) => {
     const r = naming === "rename" && tab ? store.renameTab(tab.id, value) : store.addTab(value);
-    if (r.ok) setNaming(null);
+    if (r.ok) closeNaming();
     else if (r.reason === "limit") notify(MSG_TAB_LIMIT);
   };
   const removeTab = (id: string) => {
@@ -140,7 +161,7 @@ export function ShoppingListView() {
   const checkedCount = checkedEntries(entries).length;
   const auto = (variant: "default" | "secondary") =>
     autoCount > 0 && (
-      <Button type="button" variant={variant} className="w-full" onClick={() => undoable(store.addAuto())}>
+      <Button type="button" variant={variant} className="w-full" onClick={addAuto}>
         いつもの・減ったものを追加({autoCount}件)
       </Button>
     );
@@ -159,7 +180,7 @@ export function ShoppingListView() {
         }}
         onNew={() => (tabs.length >= MAX_TABS ? notify(MSG_TAB_LIMIT) : setNaming("new"))}
       />
-      {naming && <TabNameForm key={naming === "rename" ? activeTabId : "new"} initial={naming === "rename" ? tabName : null} onSubmit={submitTabName} onCancel={() => setNaming(null)} />}
+      {naming && <TabNameForm key={naming === "rename" ? activeTabId : "new"} initial={naming === "rename" ? tabName : null} onSubmit={submitTabName} onCancel={closeNaming} />}
       <AddForm variant="top" name={name} setName={setName} onAdd={add} candidates={matches} />
       {offline && (
         <OfflineNote className="mt-4" pending={pendingCount}>
@@ -167,7 +188,7 @@ export function ShoppingListView() {
         </OfflineNote>
       )}
       {!offline && stuck && <PendingLine className="mt-4" count={pendingCount} />}
-      <div className="mt-1 md:mt-4 md:grid md:grid-cols-[1fr_17.5rem] md:gap-4 lg:grid-cols-[1fr_20rem]">
+      <div onClickCapture={swallow} className="mt-1 md:mt-4 md:grid md:grid-cols-[1fr_17.5rem] md:gap-4 lg:grid-cols-[1fr_20rem]">
         <div>
           <MemoEntryLink href={shoppingMemoHref()} title="買い物メモ" body={memo} emptyText="まだ何も書いていません" className="mb-4 md:hidden" />
           {entries.length === 0 && (

@@ -25,7 +25,11 @@ const SWIPE_RATIO = 0.5;
 /** 動かした指を離した直後の click は、チェックに使わない */
 const AFTER_MOVE_MS = 80;
 /** 行が消えて詰まった直後は、次の行を押してしまわないよう反応しない(「外す」の二度押しの穴) */
-const AFTER_REMOVE_MS = 350;
+export const AFTER_REMOVE_MS = 350;
+/** 個数を開いてから、下のタブに隠れていないかを測るまで。文字を打っている間に隠れていたタブが戻るのを待つ */
+const REVEAL_DELAY_MS = 50;
+/** 開いた部分と下のタブの間 */
+const REVEAL_GAP_PX = 8;
 /** 戻る動きの長さ(duration-150)より少し長い */
 const SWIPE_BACK_MS = 170;
 /** 並べ替え中に画面の端へ近づくと、送る */
@@ -71,6 +75,21 @@ export function ShoppingRows({ entries, ...actions }: { entries: ShoppingListEnt
     },
     [],
   );
+
+  // 開いた部分が下のタブの裏に隠れるときだけ、見える所まで送る。送った直後は、二度押しの2回目が開いた「消す」に当たらないよう反応しない
+  useEffect(() => {
+    if (openId === null) return;
+    const t = setTimeout(() => {
+      const row = list.current?.querySelector(`[data-entry="${openId}"]`);
+      if (!row) return;
+      const limit = document.querySelector("[data-bottom-stack]")?.getBoundingClientRect().top ?? window.innerHeight;
+      const hidden = row.getBoundingClientRect().bottom + REVEAL_GAP_PX - limit;
+      if (hidden <= 0) return;
+      window.scrollBy(0, hidden);
+      block(AFTER_REMOVE_MS);
+    }, REVEAL_DELAY_MS);
+    return () => clearTimeout(t);
+  }, [openId]);
 
   const startSort = (e: React.PointerEvent, entry: ShoppingListEntry) => {
     const ul = list.current;

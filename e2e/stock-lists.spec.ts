@@ -1,7 +1,7 @@
-import { expect, test, type Page, type TestInfo } from "@playwright/test";
+import { expect, test, type Locator, type Page, type TestInfo } from "@playwright/test";
 import { findBottomOverlap, findHorizontalOverflow, findSmallInputs, findSmallTapTargets } from "./checks";
 import { sql } from "./db";
-import { addManual, checkbox, chooseMenu, contextOptions, dbEntries, dbEntry, dbMemo, goOffline, goOnline, memoBox, rowNames, rowOf, setDbMemo, tabChip, trackWrites, wait, writeMemo } from "./shopping-helpers";
+import { addManual, checkbox, chooseMenu, contextOptions, dbEntries, dbEntry, dbMemo, goOffline, goOnline, memoBox, removeRow, rowNames, rowOf, setDbMemo, tabChip, trackWrites, wait, writeMemo } from "./shopping-helpers";
 import { openShoppingList, resetMasters, resetShopping, seedShopping, seedStock, seedSupplies, shotPath, stockHousehold, stockWho } from "./stock-helpers";
 
 // 買い物リストのタブ・スワイプで消す・並べ替え・個数・まとめて消す(docs/design/stock-lists/)。
@@ -170,6 +170,113 @@ test("二度押しの穴: 行を消して詰まった直後の押しは、次の
   await expect(page.getByRole("button", { name: "卵を消す" })).toHaveCount(0);
   await checkbox(page, "卵").click();
   await expect(checkbox(page, "卵")).toBeChecked();
+});
+
+/** 画面の同じ所を、gap ミリ秒おいて2回押す */
+async function tapTwice(page: Page, target: Locator, gap: number) {
+  const b = (await target.boundingBox())!;
+  const [x, y] = [b.x + b.width / 2, b.y + b.height / 2];
+  await page.mouse.click(x, y);
+  if (gap > 0) await page.waitForTimeout(gap);
+  await page.mouse.click(x, y);
+}
+
+test("二度押しの穴: 「いつもの・減ったものを追加」の2回目は、載った品物にも「買ったものを消す」にも効かない。残量も変わらない", async ({ page }, info) => {
+  test.setTimeout(90_000);
+  const h = stockHousehold(info, SUITE);
+  seedSupplies(h);
+  const levels = () => sql(`select name, stock_level from public.item where household_id = '${h}' and tracking = 'level' order by name`);
+  const before = levels();
+  const pull = page.getByRole("button", { name: /^いつもの・減ったものを追加/ });
+  await openShoppingList(page, info, 1, SUITE);
+  const settled = trackWrites(page);
+  for (const gap of [0, 150, 400]) {
+    await pull.waitFor();
+    await tapTwice(page, pull, gap);
+    await expect(pull).toHaveCount(0);
+    await page.waitForTimeout(700);
+    await expect(page.locator('li[data-entry] [aria-checked="true"]')).toHaveCount(0);
+    await undo(page);
+    await expect(page.locator("li[data-entry]")).toHaveCount(0);
+  }
+  // 1件だけ載ると、ボタンのあった所に「買ったものを消す」が来ることがある
+  await pull.click();
+  await page.waitForTimeout(700);
+  const names = await rowNames(page);
+  await removeRow(page, names.at(-1)!);
+  await page.waitForTimeout(400);
+  await checkbox(page, names[0]).click();
+  await expect(page.getByText(/を消しました$/)).toHaveCount(0, { timeout: 10_000 }); // 通知がボタンに重なっている間は押せない
+  await pull.evaluate((el) => el.scrollIntoView({ block: "center" }));
+  await tapTwice(page, pull, 150);
+  await page.waitForTimeout(700);
+  await expect.poll(() => rowNames(page)).toEqual(names);
+  await checkbox(page, names[1]).click(); // 少し待てば効く
+  await expect(checkbox(page, names[1])).toBeChecked();
+  await checkbox(page, names[1]).click();
+  await checkbox(page, names[0]).click();
+  await settled();
+  expect(levels().filter((x) => x.name !== names[0] && x.name !== names[1])).toEqual(before.filter((x) => x.name !== names[0] && x.name !== names[1]));
+});
+
+test("二度押しの穴: 名前のカードの「作る」「変える」「やめる」の2回目で、メモの画面へ移らない", async ({ page }, info) => {
+  const h = stockHousehold(info, SUITE);
+  seedShopping(h, ["しょうゆ", "卵"]);
+  await openShoppingList(page, info, 1, SUITE);
+  await expect(rowOf(page, "卵")).toBeVisible();
+  const stays = async () => {
+    await page.waitForTimeout(600);
+    await expect(page.locator("h1")).toHaveText("買い物リスト");
+    await expect(page.locator('li[data-entry] [aria-checked="true"]')).toHaveCount(0);
+  };
+  for (const gap of [0, 150, 300]) {
+    await page.getByRole("button", { name: "リストを足す" }).click();
+    await tapTwice(page, page.getByRole("button", { name: "やめる" }), gap);
+    await stays();
+  }
+  await page.getByRole("button", { name: "リストを足す" }).click();
+  await page.getByLabel("新しいリストの名前").fill("週末");
+  await tapTwice(page, page.getByRole("button", { name: "作る" }), 150);
+  await stays();
+  await expect.poll(() => tabNames(page)).toEqual(["買い物リスト", "週末"]);
+  await chooseMenu(page, "「週末」の名前を変える");
+  await page.getByLabel("リストの名前", { exact: true }).fill("日曜");
+  await tapTwice(page, page.getByRole("button", { name: "変える" }), 150);
+  await stays();
+  await expect.poll(() => tabNames(page)).toEqual(["買い物リスト", "日曜"]);
+});
+
+test("個数: 下のタブのすぐ上の行で開くと、開いた部分が見える所まで送られる。二度押しでも消えない。見えているときは動かない", async ({ page }, info) => {
+  const h = stockHousehold(info, SUITE);
+  const names = Array.from({ length: 14 }, (_, i) => `品物${String(i + 1).padStart(2, "0")}`);
+  sql(`insert into public.shopping_list (household_id, tab_id, name, source, sort_order)
+    select '${h}', '${h}', n.name, 'manual', n.ord from unnest(array[${names.map((n) => `'${n}'`).join(", ")}]) with ordinality as n (name, ord)`);
+  await openShoppingList(page, info, 1, SUITE);
+  await expect(rowOf(page, "品物14")).toBeVisible();
+  const limit = () => page.evaluate(() => document.querySelector("[data-bottom-stack]")?.getBoundingClientRect().top ?? window.innerHeight);
+  const bottom = async (n: string) => {
+    const b = (await rowOf(page, n).boundingBox())!;
+    return b.y + b.height;
+  };
+  const scrollY = () => page.evaluate(() => window.scrollY);
+  for (const [n, gap] of [["品物10", null], ["品物14", 150]] as const) {
+    // 行の下端を、下のタブのすぐ上に合わせる
+    const stack = await limit();
+    await page.evaluate((d) => window.scrollBy(0, d), (await bottom(n)) - stack + 2);
+    const open = rowOf(page, n).getByRole("button", { name: `${n}の個数` });
+    if (gap === null) await open.click();
+    else await tapTwice(page, open, gap);
+    await page.waitForTimeout(500);
+    await expect(page.getByRole("button", { name: `${n}を消す` })).toBeVisible();
+    expect(await bottom(n)).toBeLessThanOrEqual((await limit()) + 0.5);
+    await open.click();
+  }
+  await expect(page.locator("li[data-entry]")).toHaveCount(14);
+  await rowOf(page, "品物05").evaluate((el) => el.scrollIntoView({ block: "center" }));
+  const at = await scrollY();
+  await rowOf(page, "品物05").getByRole("button", { name: "品物05の個数" }).click();
+  await page.waitForTimeout(300);
+  expect(await scrollY()).toBe(at);
 });
 
 test("個数: ×1 を押して 1〜99 で変えられ、保存される。在庫登録の個数には使わない", async ({ page }, info) => {

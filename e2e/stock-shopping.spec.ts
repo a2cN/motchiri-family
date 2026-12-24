@@ -88,7 +88,8 @@ test("いつもの・減ったものを追加: 自動では載らず、ボタン
   await expect(rowOf(page, "しょうゆ")).toContainText("減った");
   await expect(auto).toHaveCount(0); // 0件なら出さない
   await expect.poll(() => dbEntries(h).map((e) => [e.name, e.source, e.item_id !== null]), wait).toEqual([["しょうゆ", "low", true], ["牛乳", "regular", true]]);
-  // 消すと、また足せる
+  // 消すと、また足せる(載せた直後 0.6 秒は、二度押しを防ぐため行が反応しない)
+  await page.waitForTimeout(700);
   await removeRow(page, "牛乳");
   await expect(auto).toHaveText("いつもの・減ったものを追加(1件)");
   await expect.poll(() => dbEntries(h).map((e) => e.name), wait).toEqual(["しょうゆ"]);
