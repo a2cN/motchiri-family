@@ -1,7 +1,7 @@
 import { expect, test, type Page, type TestInfo } from "@playwright/test";
 import { findBottomOverlap, findHorizontalOverflow, findSmallInputs, findSmallTapTargets } from "./checks";
 import { sql } from "./db";
-import { addManual, checkbox, chooseMenu, contextOptions, dbEntries, dragTo, goOffline, goOnline, memoBox, removeRow, rowNames, rowOf, swipe, tabChip, trackWrites, wait, writeMemo } from "./shopping-helpers";
+import { addManual, checkbox, chooseMenu, contextOptions, dbEntries, dragTo, goOffline, goOnline, HOLD_MS, memoBox, removeRow, rowNames, rowOf, swipe, tabChip, trackWrites, wait, writeMemo } from "./shopping-helpers";
 import { openShoppingList, resetMasters, resetShopping, seedShopping, seedStock, seedSupplies, shotPath, stockHousehold } from "./stock-helpers";
 
 // 買い物リストの売り場順(docs/design/stock-route/): ジャンルごとのまとまり・並び順の画面・行のジャンル・チェック済み・リストが1つも無い状態・品物だけの登録。
@@ -125,6 +125,39 @@ test("並べ替えは同じジャンルの中だけ。別のジャンルの所�
   await expect.poll(() => groups(page)).toEqual(want);
 });
 
+test("つまみ: 押してすぐ動かすと並べ替えにならず、スクロールに任せる。少し押し続けたときだけ持ち上がり、画面は止まる", async ({ page }, info) => {
+  const h = stockHousehold(info, SUITE);
+  seedShopping(h, ["牛乳", "卵", "ヨーグルト"]);
+  await openShoppingList(page, info, 1, SUITE);
+  await expect(rowOf(page, "ヨーグルト")).toBeVisible();
+  const handle = page.getByRole("button", { name: "牛乳を並べ替える" });
+  await handle.evaluate((el) => el.scrollIntoView({ block: "center" }));
+  expect(await handle.evaluate((el) => getComputedStyle(el).touchAction)).toBe("pan-y");
+  /** 指の動きを止めたか(止めなければ、ブラウザがスクロールする) */
+  const held = () => handle.evaluate((el) => !el.dispatchEvent(new Event("touchmove", { bubbles: true, cancelable: true })));
+  const b = (await handle.boundingBox())!;
+  const lifted = page.locator("li[data-lifted]");
+  // すぐ動かして、そのまま持ち続ける
+  await page.mouse.move(b.x + 22, b.y + 22);
+  await page.mouse.down();
+  await page.mouse.move(b.x + 22, b.y + 150, { steps: 6 });
+  expect(await held()).toBe(false);
+  await page.waitForTimeout(HOLD_MS);
+  await expect(lifted).toHaveCount(0);
+  await page.mouse.up();
+  expect(await rowNames(page)).toEqual(["牛乳", "卵", "ヨーグルト"]);
+  // 押し続けると持ち上がり、動かせる
+  await page.mouse.move(b.x + 22, b.y + 22);
+  await page.mouse.down();
+  await expect(lifted).toHaveCount(1);
+  expect(await held()).toBe(true);
+  await page.mouse.move(b.x + 22, b.y + 170, { steps: 6 });
+  await page.mouse.up();
+  await expect(lifted).toHaveCount(0);
+  expect(await held()).toBe(false);
+  await expect.poll(async () => (await rowNames(page))[0]).toBe("卵");
+});
+
 test("ジャンルの並び順: ⋯ から開き、つまみ・キーで動かすと保存され、2人のリストの並びが変わる。電波が無いと変えられない", async ({ page }, info) => {
   test.setTimeout(120_000);
   const h = stockHousehold(info, SUITE);
@@ -143,6 +176,7 @@ test("ジャンルの並び順: ⋯ から開き、つまみ・キーで動か�
   const to = (await rows.first().boundingBox())!;
   await page.mouse.move(from.x + 22, from.y + 22);
   await page.mouse.down();
+  await page.waitForTimeout(HOLD_MS);
   await page.mouse.move(from.x + 22, Math.max(to.y + 4, 100), { steps: 12 });
   await expect.poll(async () => (await rows.first().boundingBox())!.y > (await page.locator('li[data-genre="日用品"]').boundingBox())!.y, wait).toBe(true); // 画面の外なら、端で送られる
   await page.mouse.up();

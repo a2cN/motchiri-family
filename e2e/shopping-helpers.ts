@@ -44,6 +44,8 @@ export async function swipe(page: Page, name: string, ratio: number, release = t
   await page.mouse.move(x - b.width * ratio, y + dy, { steps: 12 });
   if (release) await page.mouse.up();
 }
+/** つまみを押し続けて持ち上がるまで(0.25 秒) */
+export const HOLD_MS = 350;
 /** つまみをつかんで、target の行の中央を越えた所まで動かす */
 export async function dragTo(page: Page, name: string, target: string, release = true) {
   await rowOf(page, name).evaluate((el) => el.scrollIntoView({ block: "center" })); // 下のタブの裏に隠れた行はつかめない
@@ -52,6 +54,7 @@ export async function dragTo(page: Page, name: string, target: string, release =
   const down = to.y > from.y;
   await page.mouse.move(from.x + 22, from.y + 22);
   await page.mouse.down();
+  await page.waitForTimeout(HOLD_MS);
   await page.mouse.move(from.x + 22, to.y + to.height * (down ? 0.9 : 0.1), { steps: 12 });
   if (release) await page.mouse.up();
 }
