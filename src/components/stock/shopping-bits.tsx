@@ -44,16 +44,17 @@ export function NoLocalCopyCard({ noun, onRetry, className }: { noun: string; on
 
 /**
  * スマホの買い物リストの、買い物メモの入口(md 以上では出さない。docs/design/stock-feedback/ F2)。本文は2行まで、切れたら「…」。
- * メモの値は引数で受け取る(店を読まない。タブごとのメモになっても、呼ぶ側が渡す)。
+ * メモの値は引数で受け取る(店を読まない)。
  * 本文に `block` を付けない: `display: block` が `line-clamp-2` の `display: -webkit-box` を上書きして、行の数の制限が効かなくなる。
  */
 export function MemoEntryLink({ href, title, body, emptyText, className }: { href: string; title: string; body: string; emptyText: string; className?: string }) {
+  const shown = body.replace(/^\s*\n/, "").trim(); // 先頭の空行で、2行のどちらも空に見えないように(stock-feedback F5)
   return (
     <Link href={href} className={cn("card-border flex min-h-16 items-center justify-between gap-3 rounded-lg bg-card p-4 text-card-foreground no-underline active:bg-accent", className)}>
       <span className="min-w-0">
         <span className="block text-lg font-heading">{title}</span>
         <span data-memo-entry-body="" className="line-clamp-2 text-base break-words whitespace-pre-line text-muted-foreground">
-          {body.trim() ? body : emptyText}
+          {shown || emptyText}
         </span>
       </span>
       <span aria-hidden="true" className="text-xl text-muted-foreground">

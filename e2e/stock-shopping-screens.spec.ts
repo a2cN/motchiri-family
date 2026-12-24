@@ -1,8 +1,8 @@
 import { expect, test, type Page, type TestInfo } from "@playwright/test";
 import { findBottomOverlap, findHorizontalOverflow, findSmallInputs, findSmallTapTargets } from "./checks";
 import { sql } from "./db";
-import { addManual, checkbox, goOffline, memoBox, rowOf, writeMemo } from "./shopping-helpers";
-import { openShoppingList, resetMasters, resetShopping, seedStock, seedSupplies, shotPath, stockHousehold } from "./stock-helpers";
+import { addManual, checkbox, chooseMenu, goOffline, memoBox, rowOf, writeMemo } from "./shopping-helpers";
+import { openShoppingList, resetMasters, resetShopping, seedShopping, seedStock, seedSupplies, shotPath, stockHousehold } from "./stock-helpers";
 
 // 倉庫 run 3b(stock-shopping)の実際の画面のスクリーンショットと検査(30_architecture.md Interfaces §12)。
 // 出力先は E2E_SCREENSHOT_DIR/<プロジェクト名>/(ファイル名は ls-<状態>.png = 開いた直後の見える範囲、ls-<状態>-scrolled.png = 一番下までスクロールした見える範囲)。
@@ -120,7 +120,7 @@ const shots: Shot[] = [
       await addManual(page, "豆乳");
       await checkbox(page, "牛乳").click();
       await checkbox(page, "豆乳").click();
-      await page.getByRole("link", { name: /^在庫に登録/ }).click();
+      await chooseMenu(page, /^在庫に登録/);
     },
   },
   {
@@ -131,7 +131,7 @@ const shots: Shot[] = [
       await addManual(page, "豆乳");
       await checkbox(page, "牛乳").click();
       await checkbox(page, "豆乳").click();
-      await page.getByRole("link", { name: /^在庫に登録/ }).click();
+      await chooseMenu(page, /^在庫に登録/);
       await expect(page.locator("h1")).toHaveText("在庫に登録");
       await goOffline(page);
     },
@@ -160,6 +160,7 @@ for (const shot of shots) {
     seedStock(household);
     seedSupplies(household);
     sql(`update public.item set is_regular = true where household_id = '${household}' and name = '牛乳'`);
+    seedShopping(household, ["しょうゆ", "食器用洗剤", "ティッシュペーパー", "牛乳"]);
     await openShoppingList(page, info, 1, SUITE);
     const url = shot.url || `stock/item-edit/?id=${itemId(household, "納豆")}&from=stock`;
     if (shot.url !== "stock/shopping-list/") await page.goto(url);

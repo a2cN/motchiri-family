@@ -1,10 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { ShoppingApi } from "@/lib/supabase/shopping";
 import type { ShoppingChange } from "@/lib/supabase/realtime";
-import type { StockFailure, StockResult } from "@/lib/supabase/stock";
 import { ShoppingStore, type ShoppingFailureNotice } from "./store";
+import { FakeShoppingServer, H1 } from "./fake-server";
 import { MemoryShoppingLocal } from "./memory-local";
-import type { EntryPatch, ShoppingListEntry, ShoppingMemo } from "./types";
+import type { ShoppingListEntry } from "./types";
 
 const flush = async () => {
   // 偽の時計のテストでは、時計を進めずに待ちの処理だけを流す
@@ -14,89 +13,6 @@ const flush = async () => {
   }
   for (let i = 0; i < 12; i++) await new Promise((r) => setTimeout(r, 0));
 };
-
-class FakeShoppingServer implements ShoppingApi {
-  rows = new Map<string, ShoppingListEntry>();
-  memo: ShoppingMemo = { householdId: "h1", body: "", updatedAt: "2026-11-14T00:00:00.000000+00:00" };
-  clock = 100;
-  failures: StockFailure[] = [];
-  calls: string[] = [];
-  fetchSince: Array<string | null> = [];
-  /** サーバーの時計の秒までの部分(端末の時計とずらして試すために変えられる) */
-  base = "2026-11-14T00:00:00";
-  stamp() {
-    return `${this.base}.${String(++this.clock).padStart(6, "0")}+00:00`;
-  }
-  private fail<T>(): StockResult<T> | null {
-    const reason = this.failures.shift();
-    return reason ? { ok: false, reason } : null;
-  }
-  add(id: string, over: Partial<ShoppingListEntry> = {}): ShoppingListEntry {
-    const r: ShoppingListEntry = {
-      id, householdId: "h1", createdAt: this.stamp(), updatedAt: this.stamp(), itemId: null, name: id, source: "manual",
-      isChecked: false, isDismissed: false, prevStockLevel: null, deletedAt: null, ...over,
-    };
-    this.rows.set(id, r);
-    return r;
-  }
-  async fetchList(_h: string, since: string | null): Promise<StockResult<ShoppingListEntry[]>> {
-    this.calls.push("fetchList");
-    this.fetchSince.push(since);
-    const f = this.fail<ShoppingListEntry[]>();
-    if (f) return f;
-    return { ok: true, value: [...this.rows.values()].filter((r) => (since === null ? r.deletedAt === null : r.updatedAt >= since)) };
-  }
-  async fetchMemo(): Promise<StockResult<ShoppingMemo | null>> {
-    return { ok: true, value: this.memo };
-  }
-  async insertManual(row: { id: string; householdId: string; name: string }): Promise<StockResult<null>> {
-    this.calls.push(`insertManual:${row.id}`);
-    const f = this.fail<null>();
-    if (f) return f;
-    if (!this.rows.has(row.id)) this.add(row.id, { name: row.name });
-    return { ok: true, value: null };
-  }
-  async patchEntry(id: string, patch: EntryPatch): Promise<StockResult<ShoppingListEntry>> {
-    this.calls.push(`patchEntry:${id}:${JSON.stringify(patch)}`);
-    const f = this.fail<ShoppingListEntry>();
-    if (f) return f;
-    const cur = this.rows.get(id);
-    if (!cur) return { ok: false, reason: "not_found" };
-    const next = {
-      ...cur,
-      ...(patch.isChecked !== undefined ? { isChecked: patch.isChecked } : {}),
-      ...(patch.isDismissed !== undefined ? { isDismissed: patch.isDismissed } : {}),
-      ...(patch.deleted !== undefined ? { deletedAt: patch.deleted ? (cur.deletedAt ?? this.stamp()) : null } : {}),
-      updatedAt: this.stamp(),
-    };
-    this.rows.set(id, next);
-    return { ok: true, value: next };
-  }
-  async setMemo(_h: string, body: string): Promise<StockResult<ShoppingMemo>> {
-    this.calls.push(`setMemo:${body}`);
-    const f = this.fail<ShoppingMemo>();
-    if (f) return f;
-    this.memo = { ...this.memo, body, updatedAt: this.stamp() };
-    return { ok: true, value: this.memo };
-  }
-  async finishCheckIn(_h: string, ids: string[], clearDismissed: boolean): Promise<StockResult<null>> {
-    this.calls.push(`finishCheckIn:${ids.join(",")}:${clearDismissed}`);
-    const f = this.fail<null>();
-    if (f) return f;
-    for (const r of this.rows.values()) {
-      if (ids.includes(r.id) || (clearDismissed && r.isDismissed)) this.rows.set(r.id, { ...r, deletedAt: r.deletedAt ?? this.stamp(), updatedAt: this.stamp() });
-    }
-    return { ok: true, value: null };
-  }
-  async restoreEntries(rows: Array<{ id: string; itemId: string | null }>): Promise<StockResult<null>> {
-    this.calls.push(`restoreEntries:${rows.map((r) => r.id).join(",")}`);
-    for (const r of rows) {
-      const cur = this.rows.get(r.id);
-      if (cur) this.rows.set(r.id, { ...cur, deletedAt: null, itemId: r.itemId ?? cur.itemId, updatedAt: this.stamp() });
-    }
-    return { ok: true, value: null };
-  }
-}
 
 type H = {
   server: FakeShoppingServer;
@@ -202,7 +118,7 @@ describe("読み込みと取り込み", () => {
   });
   it("端末に写しがあれば、電波が無くても ready で出す(ローカルから)", async () => {
     const local = new MemoryShoppingLocal();
-    await local.commit({ list: [{ ...new FakeShoppingServer().add("卵") }], cursor: "2026-11-14T00:00:00.000100+00:00" });
+    await local.commit({ list: [{ ...new FakeShoppingServer().add("卵") }], tabs: [...new FakeShoppingServer().tabs.values()], cursor: "2026-11-14T00:00:00.000100+00:00" });
     const h = await setup({ online: false, local });
     expect(h.store.getSnapshot()).toMatchObject({ load: "ready", connection: "offline", hasLocalCopy: true });
     expect(h.names()).toEqual(["卵"]);
@@ -244,14 +160,14 @@ describe("書き込みの入口 enqueue(決まり 1〜4)", () => {
     h.store.setMemo("牛乳は低脂肪");
     await flush();
     expect(h.store.getSnapshot()).toMatchObject({ pendingCount: 3, connection: "offline" });
-    expect(h.server.calls.filter((c) => c.startsWith("patchEntry") || c.startsWith("insertManual") || c.startsWith("setMemo"))).toEqual([]);
+    expect(h.server.calls.filter((c) => c.startsWith("patchEntry") || c.startsWith("insertEntry") || c.startsWith("setMemo"))).toEqual([]);
     expect(h.names()).toEqual(["卵", "豆乳"]);
     h.store.setOnline(true);
     await flush();
     await h.store.syncNow();
     expect(h.server.rows.get("卵")?.isChecked).toBe(true);
     expect([...h.server.rows.values()].some((r) => r.name === "豆乳")).toBe(true);
-    expect(h.server.memo.body).toBe("牛乳は低脂肪");
+    expect(h.server.tabs.get(H1)?.memo).toBe("牛乳は低脂肪");
     expect(h.store.getSnapshot().pendingCount).toBe(0);
     expect(h.names()).toEqual(["卵", "豆乳"]);
   });
@@ -273,7 +189,7 @@ describe("書き込みの入口 enqueue(決まり 1〜4)", () => {
     h.store.toggle("new-1");
     h.store.setOnline(true);
     await flush();
-    expect(h.server.calls.filter((c) => /insertManual|patchEntry/.test(c))).toEqual(["insertManual:new-1", 'patchEntry:new-1:{"isChecked":true}']);
+    expect(h.server.calls.filter((c) => /insertEntry|patchEntry/.test(c))).toEqual(["insertEntry:new-1", 'patchEntry:new-1:{"isChecked":true}']);
     expect(h.server.rows.get("new-1")?.isChecked).toBe(true);
   });
   it("通信の失敗は行列に残して再送する。同じ op を2回送っても結果は同じ(冪等)", async () => {
@@ -304,15 +220,15 @@ describe("書き込みの入口 enqueue(決まり 1〜4)", () => {
     expect(h.server.rows.get("米")?.isChecked).toBe(true);
     expect(h.store.getSnapshot().pendingCount).toBe(0);
   });
-  it("外す: 手入力の行は削除の印、自動の行は外した印。元に戻すと並びごと戻る", async () => {
+  it("消す: 手入力の行も品物の行も削除の印。元に戻すと並びごと戻る", async () => {
     const h = await setup({ rows: [["卵", { source: "low", itemId: "i1" }], ["豆", {}], ["米", {}]] });
-    const auto = h.store.dismiss(h.store.getSnapshot().entries[0].id);
-    expect(auto?.label).toBe("卵を外しました");
+    const auto = h.store.remove(h.store.getSnapshot().entries[0].id);
+    expect(auto?.label).toBe("卵を消しました");
     expect(h.names()).toEqual(["豆", "米"]);
     auto?.undo();
     expect(h.names()).toEqual(["卵", "豆", "米"]);
     await flush();
-    const manual = h.store.dismiss("豆");
+    const manual = h.store.remove("豆");
     await flush();
     expect(h.server.rows.get("豆")?.deletedAt).not.toBeNull();
     expect(h.names()).toEqual(["卵", "米"]);
@@ -336,31 +252,32 @@ describe("メモ(決まり 7)", () => {
     const h = await setup();
     h.store.setMemo("あ");
     h.store.setMemo("あい");
-    expect(h.store.getSnapshot().memo?.body).toBe("あい");
+    expect(h.store.getSnapshot().memo).toBe("あい");
     await h.store.syncNow();
-    expect(h.server.memo.body).toBe("あい");
+    expect(h.server.tabs.get(H1)?.memo).toBe("あい");
     expect(h.server.calls.filter((c) => c.startsWith("setMemo"))).toEqual(["setMemo:あい"]);
   });
   it("送っていない変更がある間は、相手のメモの変更を画面に出さない(送ったあとは後勝ち)", async () => {
     const h = await setup();
     h.store.setOnline(false);
     h.store.setMemo("自分の文");
-    h.send({ table: "shopping_memo", row: { householdId: "h1", body: "相手の文", updatedAt: "2026-11-14T01:00:00.000000+00:00" } });
-    expect(h.store.getSnapshot().memo?.body).toBe("自分の文");
+    h.send({ table: "shopping_tab", row: { ...h.server.tabs.get(H1)!, memo: "相手の文", updatedAt: "2026-11-14T01:00:00.000000+00:00" } });
+    expect(h.store.getSnapshot().memo).toBe("自分の文");
+    h.server.base = "2026-11-14T02:00:00"; // 自分の送信は、相手の書き込みより後に届く
     h.store.setOnline(true);
     await flush();
-    expect(h.server.memo.body).toBe("自分の文");
-    expect(h.store.getSnapshot().memo?.body).toBe("自分の文");
+    expect(h.server.tabs.get(H1)?.memo).toBe("自分の文");
+    expect(h.store.getSnapshot().memo).toBe("自分の文");
   });
   it("相手のメモの変更は、送っていない変更が無ければ出る", async () => {
     const h = await setup();
-    h.send({ table: "shopping_memo", row: { householdId: "h1", body: "相手の文", updatedAt: "2026-11-14T01:00:00.000000+00:00" } });
-    expect(h.store.getSnapshot().memo?.body).toBe("相手の文");
+    h.send({ table: "shopping_tab", row: { ...h.server.tabs.get(H1)!, memo: "相手の文", updatedAt: "2026-11-14T01:00:00.000000+00:00" } });
+    expect(h.store.getSnapshot().memo).toBe("相手の文");
   });
   it("10000 字までに切る(L-24)", async () => {
     const h = await setup();
     h.store.setMemo("あ".repeat(10_050));
-    expect(h.store.getSnapshot().memo?.body.length).toBe(10_000);
+    expect(h.store.getSnapshot().memo.length).toBe(10_000);
   });
 });
 
@@ -387,8 +304,8 @@ describe("Realtime と読み直し", () => {
 
 describe("在庫登録 checkIn(決まり 10)", () => {
   const input = (name: string) => ({ name }) as never;
-  it("行列を送り切ってから、カードごとに register → その行を消す。最後に残量の行と外した行を消す", async () => {
-    const h = await setup({ rows: [["a", {}], ["b", {}], ["c", { isDismissed: true }], ["lv", {}]] });
+  it("行列を送り切ってから、カードごとに register → その行を消す。最後に残量の行を消す", async () => {
+    const h = await setup({ rows: [["a", {}], ["b", {}], ["c", {}], ["lv", {}]] });
     h.store.toggle("a");
     const order: string[] = [];
     const result = await h.store.checkIn({
@@ -402,8 +319,8 @@ describe("在庫登録 checkIn(決まり 10)", () => {
     expect(result).toEqual({ ok: true });
     expect(h.server.rows.get("a")?.isChecked).toBe(true); // 行列が先に送られた
     expect(order).toEqual(["register:a:rows=0", "register:b:rows=1"]);
-    expect(h.server.calls.filter((c) => c.startsWith("finishCheckIn"))).toEqual(["finishCheckIn:a:false", "finishCheckIn:b:false", "finishCheckIn:lv:true"]);
-    expect(h.names()).toEqual([]);
+    expect(h.server.calls.filter((c) => c.startsWith("finishCheckIn"))).toEqual(["finishCheckIn:a", "finishCheckIn:b", "finishCheckIn:lv"]);
+    expect(h.names()).toEqual(["c"]); // チェックしていない行には触れない
   });
   it("途中で失敗したら止める。済んだカードの行は消えていて、残りは残る。もう一度確定すると残りだけ", async () => {
     const h = await setup({ rows: [["a", {}], ["b", {}], ["c", {}]] });
@@ -417,7 +334,7 @@ describe("在庫登録 checkIn(決まり 10)", () => {
     expect(h.names()).toEqual(["b", "c"]);
     expect(await run(null)).toEqual({ ok: true });
     expect(h.names()).toEqual([]);
-    expect(h.server.calls.filter((c) => c === "finishCheckIn:a:false")).toHaveLength(1);
+    expect(h.server.calls.filter((c) => c === "finishCheckIn:a")).toHaveLength(1);
   });
   it("オフラインでは何もしない。行列を送り切れなければ止まる", async () => {
     const h = await setup({ rows: [["a", {}]] });
@@ -705,7 +622,7 @@ describe("自動保存の表示の状態(memoSave。OD-stock-feedback-08 A)", ()
     expect(h.store.getSnapshot().memoSave).toBe("on_device");
     await new Promise((r) => setTimeout(r, 700));
     await flush();
-    expect(h.server.memo.body).toBe("あ");
+    expect(h.server.tabs.get(H1)?.memo).toBe("あ");
     expect(h.store.getSnapshot().memoSave).toBe("sent");
   });
   it("オフラインでは on_device のまま。電波が戻って送れたら sent", async () => {
@@ -741,17 +658,18 @@ describe("自動保存の表示の状態(memoSave。OD-stock-feedback-08 A)", ()
     h.store.setMemo("あ");
     await flush();
     h.store.setOnline(true);
-    const set = h.server.setMemo.bind(h.server);
+    const set = h.server.patchTab.bind(h.server);
     const seen: string[] = [];
     let typed = false;
-    h.server.setMemo = async (hh, body) => {
+    h.server.patchTab = async (id, patch) => {
+      const body = patch.memo;
       seen.push(`${body}:${h.store.getSnapshot().memoSave}`);
       if (!typed) {
         typed = true;
         h.store.setMemo(body + "い"); // 送っている間に次の文字を打つ
         await flush();
       }
-      return set(hh, body);
+      return set(id, patch);
     };
     await flush();
     await flush();
@@ -762,7 +680,7 @@ describe("自動保存の表示の状態(memoSave。OD-stock-feedback-08 A)", ()
   });
   it("送れていないメモを、別の世帯の store には持ち越さない: 新しい store は idle(このセッションで書いたものだけ)", async () => {
     const local = new MemoryShoppingLocal();
-    await local.commit({ cursor: "2026-11-14T00:00:00.000100+00:00", outboxAdd: [{ seq: 1, kind: "set_memo", body: "前の版", at: "2026-11-14T00:00:00Z" }] });
+    await local.commit({ cursor: "2026-11-14T00:00:00.000100+00:00", outboxAdd: [{ seq: 1, kind: "set_memo", tabId: H1, body: "前の版", at: "2026-11-14T00:00:00Z" }] });
     const h = await setup({ local, online: false });
     expect(h.store.getSnapshot().memoSave).toBe("idle");
   });

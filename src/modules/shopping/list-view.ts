@@ -1,24 +1,31 @@
-// 画面に出す行の並べ方と、手入力の候補・重複(30_architecture.md Interfaces §6、45 の決定 4)。
+// 画面に出す行・タブの並べ方、手入力の候補、「いつもの・減ったものを追加」の中身(30_architecture.md Interfaces §6、45 の決定 4)。
 import { normalizeForSearch } from "@/modules/stock/supply";
 import { cmpTs } from "@/lib/timestamp";
-import type { ItemName, ShoppingListEntry } from "./types";
+import type { ItemName, ShoppingListEntry, ShoppingTab } from "./types";
 
-/**
- * 画面に出す行: 削除の印・外した印を除き、作った順(チェックしても動かない。OD-stock-uiux-17 A)。
- * 端末だけにある行(まだサーバーの写しに届いていない手入力。localIds)は、端末の時計とサーバーの時計を比べず、常に最後に置く。
- * 端末の createdAt と DB の createdAt を混ぜて比べると、同期で写しが届いた瞬間に行が飛ぶことがある。
- * DB の時計は単調に進むので、届いた後も最後(または再読み込みと同じ並び)になり、飛ばない。
- */
-export function listView(entries: readonly ShoppingListEntry[], localIds: ReadonlySet<string> = new Set()): ShoppingListEntry[] {
-  return entries
-    .filter((e) => e.deletedAt === null && !e.isDismissed)
-    .sort((a, b) => {
-      const la = localIds.has(a.id) ? 1 : 0;
-      const lb = localIds.has(b.id) ? 1 : 0;
-      if (la !== lb) return la - lb;
-      const c = cmpTs(a.createdAt, b.createdAt);
-      return c !== 0 ? c : a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
-    });
+const compare = (localIds: ReadonlySet<string>) => (a: { id: string; createdAt: string }, b: { id: string; createdAt: string }) => {
+  // 端末だけにある行(まだサーバーの写しに届いていない。localIds)は最後。端末の時計とサーバーの時計を比べない(同期で写しが届いた瞬間に行が飛ばないように)
+  const local = (localIds.has(a.id) ? 1 : 0) - (localIds.has(b.id) ? 1 : 0);
+  return local || cmpTs(a.createdAt, b.createdAt) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+};
+
+/** タブに出す行: 削除の印を除き、並びの値の順(チェックしても動かない。OD-stock-uiux-17 A)。同じ値なら作った順 */
+export function listView(entries: readonly ShoppingListEntry[], tabId: string | null, localIds: ReadonlySet<string> = new Set()): ShoppingListEntry[] {
+  const tie = compare(localIds);
+  return entries.filter((e) => e.deletedAt === null && e.tabId === tabId).sort((a, b) => a.sortOrder - b.sortOrder || tie(a, b));
+}
+/** 出すタブ: 削除の印を除き、作った順 */
+export const tabView = (tabs: readonly ShoppingTab[], localIds: ReadonlySet<string> = new Set()): ShoppingTab[] =>
+  tabs.filter((t) => t.deletedAt === null).sort(compare(localIds));
+
+const AUTO_ORDER = { out: 0, low: 1, regular: 2 } as const;
+/** 「いつもの・減ったものを追加」で足す品物: 切れた・減った・いつもの の順。タブにもうある品物(同じ名前の手入力を含む)は除く */
+export function autoItems(items: readonly ItemName[], entries: readonly ShoppingListEntry[]): Array<ItemName & { autoSource: keyof typeof AUTO_ORDER }> {
+  const ids = new Set(entries.map((e) => e.itemId));
+  const names = new Set(entries.map((e) => e.name));
+  return items
+    .filter((i): i is ItemName & { autoSource: keyof typeof AUTO_ORDER } => !!i.autoSource && !ids.has(i.id) && !names.has(i.name))
+    .sort((a, b) => AUTO_ORDER[a.autoSource] - AUTO_ORDER[b.autoSource]);
 }
 
 export const checkedEntries = (entries: readonly ShoppingListEntry[]): ShoppingListEntry[] => entries.filter((e) => e.isChecked);
@@ -28,9 +35,4 @@ export function candidatesFor(query: string, items: readonly ItemName[], max = 4
   const q = normalizeForSearch(query.trim());
   if (q === "") return [];
   return items.filter((i) => normalizeForSearch(i.name).includes(q)).slice(0, max);
-}
-
-/** 手入力の重複(45 の決定 4 A): 画面に出ている行に同じ名前があれば足さない */
-export function hasVisibleName(entries: readonly ShoppingListEntry[], name: string): boolean {
-  return listView(entries).some((e) => e.name === name);
 }

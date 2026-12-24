@@ -1,7 +1,7 @@
 import { getSupabase } from "./client";
-import { toEntry, toMemo } from "./shopping";
+import { toEntry, toTab } from "./shopping";
 import { mapRealtimeRow, type StockTable } from "./stock";
-import type { ShoppingListEntry, ShoppingMemo } from "@/modules/shopping/types";
+import type { ShoppingListEntry, ShoppingTab } from "@/modules/shopping/types";
 import type { AnyStockRow } from "@/modules/stock/types";
 
 // 世帯の非公開のチャンネル household:<id> の購読(30_architecture.md Interfaces §3・§4、L-14)。
@@ -14,7 +14,7 @@ export type RowChange =
   | { table: StockTable; operation: "DELETE"; oldRow: AnyStockRow };
 export type ShoppingChange =
   | { table: "shopping_list"; row: ShoppingListEntry }
-  | { table: "shopping_memo"; row: ShoppingMemo };
+  | { table: "shopping_tab"; row: ShoppingTab };
 export type ChannelStatus = "connecting" | "subscribed" | "reconnecting" | "denied";
 
 const TABLES: readonly string[] = ["genre", "location", "unit", "item", "item_stock"];
@@ -37,12 +37,12 @@ export function parseBroadcast(message: BroadcastPayload): RowChange | null {
   return null;
 }
 
-/** 買い物リスト・メモの知らせ。削除の権限が無いので INSERT・UPDATE だけ */
+/** 買い物リストの行・タブ(メモを含む)の知らせ。削除の権限が無いので INSERT・UPDATE だけ */
 export function parseShoppingBroadcast(message: BroadcastPayload): ShoppingChange | null {
   const p = message.payload;
   if (!p || !p.record || (p.operation !== "INSERT" && p.operation !== "UPDATE")) return null;
   if (p.table === "shopping_list") return { table: "shopping_list", row: toEntry(p.record as Parameters<typeof toEntry>[0]) };
-  if (p.table === "shopping_memo") return { table: "shopping_memo", row: toMemo(p.record as Parameters<typeof toMemo>[0]) };
+  if (p.table === "shopping_tab") return { table: "shopping_tab", row: toTab(p.record as Parameters<typeof toTab>[0]) };
   return null;
 }
 

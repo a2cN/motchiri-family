@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
-import { addManual, checkbox, contextOptions, dbEntry, dbMemo, goOffline, goOnline, localCounts, memoBox, rowOf, setDbMemo, wait, waitForServiceWorker, writeMemo } from "./shopping-helpers";
-import { openShoppingList, resetMasters, resetShopping, seedStock, stockHousehold } from "./stock-helpers";
+import { addManual, checkbox, contextOptions, dbEntry, dbMemo, goOffline, goOnline, localCounts, memoBox, removeRow, rowOf, setDbMemo, wait, waitForServiceWorker, writeMemo } from "./shopping-helpers";
+import { openShoppingList, resetMasters, resetShopping, seedShopping, seedStock, stockHousehold } from "./stock-helpers";
 
 // 倉庫 run 3b(stock-shopping)part 2・C6 の E2E: 2つのブラウザの同期。片方が電波の無い所で操作 → 戻ると、行列から送られて相手に出る(ST-L06、ADR 0004 §3)。
 // 世帯は Y-<project>(別のファイルと同じ世帯を同時に触らない)。
@@ -15,6 +15,7 @@ test.beforeEach(async ({}, info) => {
   resetMasters(household);
   resetShopping(household);
   seedStock(household);
+  seedShopping(household, ["しょうゆ"]);
 });
 
 async function second(browser: import("@playwright/test").Browser, info: import("@playwright/test").TestInfo) {
@@ -25,7 +26,7 @@ async function second(browser: import("@playwright/test").Browser, info: import(
   return { context, page };
 }
 
-test("片方が電波の無い所で追加・チェック・外す → 戻ると、相手に10秒以内に出る。途中の相手の変更も失われない", async ({ page, browser }, info) => {
+test("片方が電波の無い所で追加・チェック・消す → 戻ると、相手に10秒以内に出る。途中の相手の変更も失われない", async ({ page, browser }, info) => {
   test.setTimeout(120_000);
   const h = stockHousehold(info, SUITE);
   await openShoppingList(page, info, 1, SUITE);
@@ -61,8 +62,8 @@ test("片方が電波の無い所で追加・チェック・外す → 戻ると
   await expect(rowOf(page, "豆乳")).toHaveCount(1);
   await expect(rowOf(b.page, "豆乳")).toHaveCount(1);
 
-  // 逆向き: A が外す(削除の印)と、B に出る。B がオフライン中にチェックを外し、A が外していた行は、戻ったあと外れたまま(後勝ちで行が復活しない)
-  await page.getByRole("button", { name: "のりを外す" }).click();
+  // 逆向き: A が消すと、B に出る
+  await removeRow(page, "のり");
   await expect(rowOf(b.page, "のり")).toHaveCount(0, wait);
   await b.context.close();
 });

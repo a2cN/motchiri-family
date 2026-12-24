@@ -1,58 +1,35 @@
 "use client";
 
-import Link from "next/link";
 import { useState } from "react";
-import { Badge } from "@/components/ui/badge";
-import { Button, buttonVariants } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
+import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { candidatesFor, checkedEntries } from "@/modules/shopping/list-view";
-import type { ShoppingListEntry, ShoppingSource } from "@/modules/shopping/types";
-import { checkInHref, shoppingMemoHref } from "@/modules/stock/routes";
+import { MAX_TABS } from "@/modules/shopping/types";
+import { shoppingMemoHref } from "@/modules/stock/routes";
+import type { UndoHandle } from "@/modules/stock/store";
 import { cn } from "cn";
 import { StateCard, loadStateBody, notify } from "./bits";
 import { Card } from "./card";
 import { Frame } from "./frame";
 import { MemoEntryLink, MemoSaveNote, NoLocalCopyCard, OFFLINE_BODY, OfflineNote, PendingLine } from "./shopping-bits";
 import { useShopping } from "./shopping-provider";
+import { ShoppingRows } from "./shopping-rows";
+import { TabMenu, TabNameForm, TabStrip } from "./shopping-tabs";
 import { useAfterDelay } from "./stock-provider";
 
-// 買い物リストの画面(docs/design/stock/ の mock-shopping-list*.png と docs/design/stock-shopping/)。
-// スマホ: 見出しの下に入力(スクロールしても上に残る。OD-stock-layout-03 A)+ メモの入口 + リスト。iPad 以上: リストの上に入力、右にメモ。行全体でチェック、右端の「外す」。
+// 買い物リストの画面(docs/design/stock-lists/ が正典。余白・入力欄の位置は docs/design/stock-layout/)。
+// 見出しの下にタブ。スマホ: 入力欄(スクロールしても上に残る)+ メモの入口 + リスト。iPad 以上: リストの上に入力、右にメモ。
+// 品物・メモ・在庫登録は、開いているタブのもの。
 
-const SOURCE_BADGE: Record<ShoppingSource, { label: string; variant: "secondary" | "warn" | "alert" | "muted" }> = {
-  regular: { label: "いつもの", variant: "secondary" },
-  low: { label: "減った", variant: "warn" },
-  out: { label: "切れた", variant: "alert" },
-  manual: { label: "手入力", variant: "muted" },
-  recipe: { label: "レシピ", variant: "muted" },
-};
 const TITLE = "買い物リスト";
+const MSG_TAB_LIMIT = `リストは${MAX_TABS}個までです`;
 
 /** 見えている方の入力欄にフォーカスを戻す(スマホは見出しの下、iPad 以上はリストの上) */
 function focusVisibleInput() {
   const el = ["shopping-add-top", "shopping-add-row"].map((id) => document.getElementById(id)).find((e) => e && e.getClientRects().length > 0);
   el?.focus();
-}
-
-function Row({ entry, onToggle, onRemove }: { entry: ShoppingListEntry; onToggle: () => void; onRemove: () => void }) {
-  const badge = SOURCE_BADGE[entry.source];
-  return (
-    <li className="flex items-center border-t border-border first:border-t-0">
-      <label className="flex min-h-16 min-w-0 flex-1 items-center gap-3 py-2 md:min-h-14">
-        <Checkbox checked={entry.isChecked} onCheckedChange={onToggle} />
-        <span className="flex min-w-0 flex-col items-start gap-1 md:flex-row md:items-center md:gap-3">
-          <span className={cn("min-w-0 text-lg font-strong break-words", entry.isChecked && "text-muted-foreground line-through")}>{entry.name}</span>
-          <Badge variant={badge.variant}>{badge.label}</Badge>
-        </span>
-      </label>
-      <Button type="button" variant="ghost" size="text" aria-label={`${entry.name}を外す`} onClick={onRemove}>
-        外す
-      </Button>
-    </li>
-  );
 }
 
 function AddForm({
@@ -110,9 +87,10 @@ function AddForm({
 
 export function ShoppingListView() {
   const { store, snapshot } = useShopping();
-  const { load, connection, hasLocalCopy, localLoaded, entries, memo, memoSave, memoWaiting, candidates, pendingCount } = snapshot;
+  const { load, connection, hasLocalCopy, localLoaded, tabs, activeTabId, entries, memo, memoSave, memoWaiting, candidates, autoCount, pendingCount } = snapshot;
   const offline = connection === "offline";
   const [name, setName] = useState("");
+  const [naming, setNaming] = useState<"new" | "rename" | null>(null);
   // 打っている間の待ち(memoWaiting)は「送れない」ではないので数えない(評価役 F2。iPad は横の欄でメモを打つ)
   const stuck = useAfterDelay(pendingCount > 0 && connection === "online" && !memoWaiting, 1000);
 
@@ -130,7 +108,8 @@ export function ShoppingListView() {
   const state = loadStateBody({ load, offline: false, noun: TITLE, onRetry: () => store.reload(), className: "mt-4 md:w-[calc(50%-0.5rem)]" });
   if (state !== null) return <Frame {...frame}>{state}</Frame>;
 
-  const body = memo?.body ?? "";
+  const tab = tabs.find((t) => t.id === activeTabId);
+  const tabName = tab?.name ?? TITLE;
   const matches = candidatesFor(name, candidates);
 
   const add = (value: string) => {
@@ -145,14 +124,42 @@ export function ShoppingListView() {
       focusVisibleInput();
     }
   };
-  const remove = (entry: ShoppingListEntry) => {
-    const handle = store.dismiss(entry.id);
+  /** 「元に戻す」の付いた通知 */
+  const undoable = (handle: UndoHandle | null) => {
     if (handle) notify(handle.label, { label: "元に戻す", onClick: handle.undo });
   };
+  const submitTabName = (value: string) => {
+    const r = naming === "rename" && tab ? store.renameTab(tab.id, value) : store.addTab(value);
+    if (r.ok) setNaming(null);
+    else if (r.reason === "limit") notify(MSG_TAB_LIMIT);
+  };
+  const removeTab = (id: string) => {
+    setNaming(null);
+    undoable(store.removeTab(id));
+  };
   const checkedCount = checkedEntries(entries).length;
+  const auto = (variant: "default" | "secondary") =>
+    autoCount > 0 && (
+      <Button type="button" variant={variant} className="w-full" onClick={() => undoable(store.addAuto())}>
+        いつもの・減ったものを追加({autoCount}件)
+      </Button>
+    );
 
   return (
-    <Frame {...frame}>
+    <Frame
+      {...frame}
+      headerRight={tab && <TabMenu name={tab.name} checkedCount={checkedCount} onRename={() => setNaming("rename")} onRemove={() => removeTab(tab.id)} />}
+    >
+      <TabStrip
+        tabs={tabs}
+        activeId={activeTabId}
+        onSelect={(id) => {
+          store.selectTab(id);
+          setNaming(null);
+        }}
+        onNew={() => (tabs.length >= MAX_TABS ? notify(MSG_TAB_LIMIT) : setNaming("new"))}
+      />
+      {naming && <TabNameForm key={naming === "rename" ? activeTabId : "new"} initial={naming === "rename" ? tabName : null} onSubmit={submitTabName} onCancel={() => setNaming(null)} />}
       <AddForm variant="top" name={name} setName={setName} onAdd={add} candidates={matches} />
       {offline && (
         <OfflineNote className="mt-4" pending={pendingCount}>
@@ -162,34 +169,35 @@ export function ShoppingListView() {
       {!offline && stuck && <PendingLine className="mt-4" count={pendingCount} />}
       <div className="mt-1 md:mt-4 md:grid md:grid-cols-[1fr_17.5rem] md:gap-4 lg:grid-cols-[1fr_20rem]">
         <div>
-          <MemoEntryLink href={shoppingMemoHref()} title="買い物メモ" body={body} emptyText="まだ何も書いていません" className="mb-4 md:hidden" />
+          <MemoEntryLink href={shoppingMemoHref()} title="買い物メモ" body={memo} emptyText="まだ何も書いていません" className="mb-4 md:hidden" />
           {entries.length === 0 && (
-            <StateCard title="買い物リストは空です" className="mb-4">
+            <StateCard title={`「${tabName}」は空です`} className="mb-4" action={auto("default") || undefined}>
               入力欄から品物を追加できます。
             </StateCard>
           )}
           <Card as="section" className={cn(entries.length === 0 && "hidden md:block")}>
             <AddForm variant="row" name={name} setName={setName} onAdd={add} candidates={matches} />
-            <ul>
-              {entries.map((e) => (
-                <Row key={e.id} entry={e} onToggle={() => store.toggle(e.id)} onRemove={() => remove(e)} />
-              ))}
-            </ul>
+            <ShoppingRows
+              key={activeTabId}
+              entries={entries}
+              onToggle={(id) => store.toggle(id)}
+              onRemove={(id) => undoable(store.remove(id))}
+              onQuantity={(id, q) => store.setQuantity(id, q)}
+              onMove={(id, to) => store.move(id, to)}
+            />
           </Card>
           {checkedCount > 0 && (
-            <div className="mt-4 md:flex md:justify-end">
-              <Link href={checkInHref()} className={cn(buttonVariants({ variant: "secondary" }), "w-full md:w-60")}>
-                在庫に登録({checkedCount}件)
-              </Link>
-            </div>
+            <Button type="button" variant="secondary" className="mt-4 w-full" onClick={() => undoable(store.removeChecked())}>
+              買ったものを消す({checkedCount}件)
+            </Button>
           )}
+          {entries.length > 0 && <div className="mt-4 empty:hidden">{auto("secondary")}</div>}
         </div>
         <Card as="section" className="hidden min-h-80 flex-col md:flex">
-          <div className="flex items-center justify-between gap-3">
-            <h2 className="text-lg font-heading">買い物メモ</h2>
-            <MemoSaveNote state={memoSave} />
-          </div>
-          <Textarea aria-label="買い物メモ" className="mt-2 min-h-56 flex-1 rounded-lg" value={body} maxLength={10_000} onChange={(e) => store.setMemo(e.target.value)} />
+          <h2 className="text-lg font-heading">買い物メモ</h2>
+          {/* 見出しの下の1行。いつも場所を取る(折り返して入力欄が下がらない。OD-stock-lists-07 A) */}
+          <MemoSaveNote state={memoSave} className="text-left" />
+          <Textarea key={activeTabId} aria-label="買い物メモ" className="mt-2 min-h-56 flex-1 rounded-lg" value={memo} maxLength={10_000} onChange={(e) => store.setMemo(e.target.value)} />
         </Card>
       </div>
     </Frame>

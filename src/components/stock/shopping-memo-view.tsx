@@ -9,11 +9,11 @@ import { MemoSaveNote, NoLocalCopyCard, OFFLINE_BODY, OfflineNote, PendingLine }
 import { useShopping } from "./shopping-provider";
 import { useAfterDelay } from "./stock-provider";
 
-// 買い物メモの画面(docs/design/stock/ の mock-shopping-memo.png)。保存のボタンは無い。打った内容は全文を1つの値として送る(後勝ち。ADR 0004 §2)。
+// 買い物メモの画面(docs/design/stock/ の mock-shopping-memo.png)。開いているタブのメモ(h1 の下がタブの名前。OD-stock-lists-01)。保存のボタンは無い。打った内容は全文を1つの値として送る(後勝ち。ADR 0004 §2)。
 
 export function ShoppingMemoView() {
   const { store, snapshot } = useShopping();
-  const { load, connection, hasLocalCopy, localLoaded, memo, memoSave, memoWaiting, pendingCount } = snapshot;
+  const { load, connection, hasLocalCopy, localLoaded, tabs, activeTabId, memo, memoSave, memoWaiting, pendingCount } = snapshot;
   const offline = connection === "offline";
   // 電波はあるが1秒を超えて送れない: 「まだ送っていない変更 N件」を自動保存の表示と並べて出す(docs/design/stock-feedback/ の save-b-top-stuck。買い物リストと同じ条件)
   // 打っている間の待ち(memoWaiting。送る前の 0.6 秒の待ち)は「送れない」ではないので数えない: 打ち続けると入力欄が下がって戻るため(評価役 F2)
@@ -33,6 +33,7 @@ export function ShoppingMemoView() {
 
   return (
     <Frame {...frame}>
+      <p className="text-base break-words text-muted-foreground">{tabs.find((t) => t.id === activeTabId)?.name}</p>
       {offline && (
         <OfflineNote className="mt-4" pending={pendingCount}>
           {OFFLINE_BODY}
@@ -43,7 +44,7 @@ export function ShoppingMemoView() {
       <Label htmlFor="shopping-memo" className="sr-only">
         買い物メモ
       </Label>
-      <Textarea id="shopping-memo" className="mt-2 min-h-[50dvh] rounded-lg" value={memo?.body ?? ""} maxLength={10_000} onChange={(e) => store.setMemo(e.target.value)} />
+      <Textarea id="shopping-memo" className="mt-2 min-h-[50dvh] rounded-lg" value={memo} maxLength={10_000} onChange={(e) => store.setMemo(e.target.value)} />
     </Frame>
   );
 }

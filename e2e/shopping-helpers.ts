@@ -5,7 +5,23 @@ import { sql } from "./db";
 
 export const wait = { timeout: 10_000 };
 
-export const rowOf = (page: Page, name: string) => page.locator("li", { has: page.getByRole("button", { name: `${name}を外す` }) });
+const exactly = (s: string) => new RegExp(`^${s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`);
+export const rowOf = (page: Page, name: string) => page.locator("li[data-entry]").filter({ has: page.locator("[data-entry-name]", { hasText: exactly(name) }) });
+/** 画面に出ている品物の名前(上から) */
+export const rowNames = (page: Page) => page.locator("[data-entry-name]").allInnerTexts();
+/** スワイプしない消し方: 「×1」を押して開き、「消す」。行が詰まった直後(0.35 秒)は次の行が反応しないので、過ぎるまで待つ */
+export async function removeRow(page: Page, name: string) {
+  await rowOf(page, name).getByRole("button", { name: `${name}の個数` }).click();
+  await rowOf(page, name).getByRole("button", { name: `${name}を消す` }).click();
+  await expect(rowOf(page, name)).toHaveCount(0);
+  await page.waitForTimeout(400);
+}
+/** 右上の ⋯ → 項目 */
+export async function chooseMenu(page: Page, item: string | RegExp) {
+  await page.getByRole("button", { name: "このリストの操作" }).click();
+  await page.getByRole("menuitem", { name: item }).click();
+}
+export const tabChip = (page: Page, name: string) => page.getByRole("group", { name: "買い物リストを選ぶ" }).getByRole("button", { name });
 export const checkbox = (page: Page, name: string) => rowOf(page, name).getByRole("checkbox");
 export const memoBox = (page: Page) => page.getByRole("textbox", { name: "買い物メモ" }).filter({ visible: true });
 const addInput = (page: Page) => page.locator('input[id^="shopping-add-"]:visible');
@@ -14,7 +30,7 @@ const addButton = (page: Page) => page.locator('form:has(input[id^="shopping-add
 export async function addManual(page: Page, name: string) {
   await addInput(page).fill(name);
   await addButton(page).click();
-  // 欄を外す(外れると下のタブが戻って帯がずれる。そのまま次の行の「外す」を押すと、押した指がボタンから外れる。part 1 の注記 5)
+  // 欄を外す(外れると下のタブが戻って帯がずれる。そのまま次の行を押すと、押した指がボタンから外れる。part 1 の注記 5)
   await addInput(page).blur();
 }
 
@@ -47,13 +63,14 @@ export function contextOptions(use: Record<string, unknown>): BrowserContextOpti
   return Object.fromEntries(keys.filter((k) => k in use).map((k) => [k, use[k]])) as BrowserContextOptions;
 }
 
-type DbEntry = { id: string; name: string; source: string; is_checked: boolean; is_dismissed: boolean; deleted_at: string | null };
+type DbEntry = { id: string; name: string; source: string; is_checked: boolean; quantity: number; tab_id: string; item_id: string | null; prev_stock_level: string | null; deleted_at: string | null };
 /** 生きている行(削除の印の無いもの) */
 export const dbEntries = (h: string) =>
-  sql(`select id, name, source, is_checked, is_dismissed, deleted_at from public.shopping_list where household_id = '${h}' and deleted_at is null order by created_at, id`) as DbEntry[];
+  sql(`select id, name, source, is_checked, quantity, tab_id, item_id, prev_stock_level, deleted_at from public.shopping_list where household_id = '${h}' and deleted_at is null order by sort_order, created_at, id`) as DbEntry[];
 export const dbEntry = (h: string, name: string) => dbEntries(h).find((e) => e.name === name);
-export const dbMemo = (h: string) => String(sql(`select body from public.shopping_memo where household_id = '${h}'`)[0]?.body ?? "");
-export const setDbMemo = (h: string, body: string) => sql(`update public.shopping_memo set body = '${body.replace(/'/g, "''")}' where household_id = '${h}'`);
+/** 最初のタブのメモ */
+export const dbMemo = (h: string) => String(sql(`select memo from public.shopping_tab where id = '${h}'`)[0]?.memo ?? "");
+export const setDbMemo = (h: string, body: string) => sql(`update public.shopping_tab set memo = '${body.replace(/'/g, "''")}' where id = '${h}'`);
 
 /** この端末の IndexedDB(写し)の行数。保存されている(再読み込みしても残る)ことの確かめに使う */
 export async function localCounts(page: Page): Promise<{ list: number; outbox: number; cursor: boolean } | null> {

@@ -1,9 +1,10 @@
 // ShoppingLocal の記憶の中の実体(part 1 の本番と、単体テストの偽物。part 2 で Dexie に載せ替える。30 Interfaces §6)。
-import type { ItemName, LocalChange, OutboxOp, ShoppingListEntry, ShoppingLocal, ShoppingMemo } from "./types";
+import type { ItemName, LocalChange, OutboxOp, ShoppingListEntry, ShoppingLocal, ShoppingTab } from "./types";
 
 export class MemoryShoppingLocal implements ShoppingLocal {
   private list = new Map<string, ShoppingListEntry>();
-  private memo: ShoppingMemo | null = null;
+  private tabs = new Map<string, ShoppingTab>();
+  private activeTabId: string | null = null;
   private outbox: OutboxOp[] = [];
   private candidates: ItemName[] = [];
   private cursor: string | null = null;
@@ -13,7 +14,8 @@ export class MemoryShoppingLocal implements ShoppingLocal {
   async load() {
     return {
       list: [...this.list.values()],
-      memo: this.memo,
+      tabs: [...this.tabs.values()],
+      activeTabId: this.activeTabId,
       outbox: this.outbox.map((o) => ({ ...o })),
       candidates: [...this.candidates],
       cursor: this.cursor,
@@ -23,7 +25,8 @@ export class MemoryShoppingLocal implements ShoppingLocal {
   async commit(change: LocalChange): Promise<void> {
     this.commits++;
     for (const e of change.list ?? []) this.list.set(e.id, e);
-    if (change.memo) this.memo = change.memo;
+    for (const t of change.tabs ?? []) this.tabs.set(t.id, t);
+    if (change.activeTabId !== undefined) this.activeTabId = change.activeTabId;
     if (change.cursor !== undefined) this.cursor = change.cursor;
     if (change.candidates) this.candidates = change.candidates;
     const removed = new Set(change.outboxRemove ?? []);
@@ -34,7 +37,8 @@ export class MemoryShoppingLocal implements ShoppingLocal {
 
   async clear(): Promise<void> {
     this.list = new Map();
-    this.memo = null;
+    this.tabs = new Map();
+    this.activeTabId = null;
     this.outbox = [];
     this.candidates = [];
     this.cursor = null;

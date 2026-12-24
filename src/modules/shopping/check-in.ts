@@ -5,7 +5,7 @@ import { parseQuantity, type QuantityParse } from "@/modules/stock/quantity";
 import { prefillFromItem, type RegistrationInput } from "@/modules/stock/registration";
 import { restockColumnsDefault } from "@/modules/stock/restock";
 import type { Item, ItemKind, StockData, StockLevel, Tracking } from "@/modules/stock/types";
-import { checkedEntries, listView } from "./list-view";
+import { checkedEntries } from "./list-view";
 import type { CheckInCard, CheckInPlan, ShoppingListEntry } from "./types";
 
 /** チェックした行(画面に出ているもの)の、品物。itemId の品物、無ければ同じ名前の品物(OD-stock-uiux-50 (9)) */
@@ -13,10 +13,11 @@ export function itemOfEntry(entry: ShoppingListEntry, data: StockData): Item | u
   return (entry.itemId ? data.items.find((i) => i.id === entry.itemId) : undefined) ?? data.items.find((i) => i.name === entry.name);
 }
 
+/** entries は、開いているタブの画面に出ている行 */
 export function planCheckIn(entries: readonly ShoppingListEntry[], data: StockData): CheckInPlan {
   const cards: CheckInCard[] = [];
   const levelEntries: ShoppingListEntry[] = [];
-  for (const entry of checkedEntries(listView(entries))) {
+  for (const entry of checkedEntries(entries)) {
     const item = itemOfEntry(entry, data);
     if (!item) cards.push({ kind: "new", entry });
     else if (item.tracking === "level") levelEntries.push(entry);

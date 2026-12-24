@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { sql } from "./db";
-import { addManual, checkbox, dbEntry, dbMemo, goOffline, goOnline, localCounts, memoBox, rowOf, wait, waitForServiceWorker, writeMemo } from "./shopping-helpers";
-import { openShoppingList, resetMasters, resetShopping, seedStock, stockHousehold } from "./stock-helpers";
+import { addManual, checkbox, dbEntry, dbMemo, goOffline, goOnline, localCounts, memoBox, removeRow, chooseMenu, rowOf, wait, waitForServiceWorker, writeMemo } from "./shopping-helpers";
+import { openShoppingList, resetMasters, resetShopping, seedShopping, seedStock, stockHousehold } from "./stock-helpers";
 
 // 倉庫 run 3b(stock-shopping)part 2 の E2E: 電波の無い起動(R3-14)・オフラインの操作・端末への保存・R3-2・ログアウトで消す(30_architecture.md Interfaces §12、L-18・L-19)。
 // service worker を許す(既定は止めている。L-22)。世帯は O-<project>(別のファイルと同じ世帯を同時に触らない)。ファイルの中は順に流す。
@@ -14,7 +14,8 @@ test.beforeEach(async ({}, info) => {
   const household = stockHousehold(info, SUITE);
   resetMasters(household);
   resetShopping(household);
-  seedStock(household); // しょうゆ(残量 △)は自動で「減った」として載る
+  seedStock(household);
+  seedShopping(household, ["しょうゆ"]);
 });
 
 /** 電波があるうちに開き、service worker と端末の写しができるまで待つ */
@@ -47,7 +48,7 @@ test("電波の無い所で開く(R3-14): 覚えた世帯で、10 秒を待た�
   await expect(rowOf(p2, "しょうゆ")).toBeVisible();
 });
 
-test("電波の無い所で: チェック・追加・外す・メモ。未同期の件数が出て、再読み込み・再起動のあとも残り、戻ると送られる(保存されている)", async ({ page, context }, info) => {
+test("電波の無い所で: チェック・追加・消す・メモ。未同期の件数が出て、再読み込み・再起動のあとも残り、戻ると送られる(保存されている)", async ({ page, context }, info) => {
   const h = stockHousehold(info, SUITE);
   await prepare(page, info);
   await goOffline(page);
@@ -56,7 +57,7 @@ test("電波の無い所で: チェック・追加・外す・メモ。未同期
   await addManual(page, "豆乳");
   await addManual(page, "のり");
   await expect(rowOf(page, "豆乳")).toBeVisible();
-  await page.getByRole("button", { name: "のりを外す" }).click();
+  await removeRow(page, "のり");
   await writeMemo(page, info, "豆乳は無調整");
   await expect(page.getByRole("status").filter({ hasText: /まだ送っていない変更 \d+件/ })).toBeVisible();
   // 保存された: 端末の行列にある。サーバーにはまだ無い
@@ -67,7 +68,7 @@ test("電波の無い所で: チェック・追加・外す・メモ。未同期
   await expect(page.locator("h1")).toHaveText("買い物リスト");
   await expect(rowOf(page, "豆乳")).toBeVisible();
   await expect(checkbox(page, "しょうゆ")).toBeChecked();
-  await expect(page.getByRole("button", { name: "のりを外す" })).toHaveCount(0);
+  await expect(rowOf(page, "のり")).toHaveCount(0);
   await expect(page.getByRole("status").filter({ hasText: /まだ送っていない変更 \d+件/ })).toBeVisible();
   // 画面を閉じて開き直す(再起動)も同じ
   await page.close();
@@ -79,7 +80,7 @@ test("電波の無い所で: チェック・追加・外す・メモ。未同期
   await goOnline(p2);
   await expect.poll(() => dbEntry(h, "豆乳")?.name, wait).toBe("豆乳");
   await expect.poll(() => dbEntry(h, "しょうゆ")?.is_checked, wait).toBe(true);
-  await expect.poll(() => dbEntry(h, "のり"), wait).toBeUndefined(); // 追加してすぐ外した行は、外した状態(削除)で届く
+  await expect.poll(() => dbEntry(h, "のり"), wait).toBeUndefined(); // 追加してすぐ消した行は、消した状態で届く
   await expect.poll(() => dbMemo(h), wait).toBe("豆乳は無調整");
   await expect(p2.getByText("まだ送っていない変更")).toHaveCount(0, wait);
   await expect(p2.getByRole("status").filter({ hasText: "電波がありません" })).toHaveCount(0);
@@ -87,7 +88,7 @@ test("電波の無い所で: チェック・追加・外す・メモ。未同期
   // 再読み込みしても、サーバーの値のまま(重複・復活が無い)
   await p2.reload();
   await expect(rowOf(p2, "豆乳")).toHaveCount(1);
-  await expect(p2.getByRole("button", { name: "のりを外す" })).toHaveCount(0);
+  await expect(rowOf(p2, "のり")).toHaveCount(0);
   await expect(checkbox(p2, "しょうゆ")).toBeChecked();
   void memoBox;
 });
@@ -95,7 +96,7 @@ test("電波の無い所で: チェック・追加・外す・メモ。未同期
 test("電波の無い所で: 在庫登録は押せない(開いたまま電波が切れたとき)、開こうとしても入れない(電波の無い起動)", async ({ page, context }, info) => {
   await prepare(page, info);
   await checkbox(page, "しょうゆ").click();
-  await page.getByRole("link", { name: /在庫に登録/ }).click();
+  await chooseMenu(page, /^在庫に登録/);
   await expect(page.locator("h1")).toHaveText("在庫に登録");
   await expect(page.getByRole("button", { name: /リストから消す|在庫に登録する/ })).toBeVisible();
   await goOffline(page);

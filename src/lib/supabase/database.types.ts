@@ -157,14 +157,14 @@ isOneToOne: false
                   ]
                 },"shopping_list": {
                   Row: {
-                    "created_at": string,"deleted_at": string | null,"household_id": string,"id": string,"is_checked": boolean,"is_dismissed": boolean,"item_id": string | null,"name": string,"prev_stock_level": string | null,"source": string,"updated_at": string
+                    "created_at": string,"deleted_at": string | null,"household_id": string,"id": string,"is_checked": boolean,"is_dismissed": boolean,"item_id": string | null,"name": string,"prev_stock_level": string | null,"quantity": number,"sort_order": number,"source": string,"tab_id": string,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "created_at"?: string,"deleted_at"?: string | null,"household_id": string,"id"?: string,"is_checked"?: boolean,"is_dismissed"?: boolean,"item_id"?: string | null,"name": string,"prev_stock_level"?: string | null,"source": string,"updated_at"?: string
+                    "created_at"?: string,"deleted_at"?: string | null,"household_id": string,"id"?: string,"is_checked"?: boolean,"is_dismissed"?: boolean,"item_id"?: string | null,"name": string,"prev_stock_level"?: string | null,"quantity"?: number,"sort_order": number,"source": string,"tab_id": string,"updated_at"?: string
                   }
                   Update: {
-                    "created_at"?: string,"deleted_at"?: string | null,"household_id"?: string,"id"?: string,"is_checked"?: boolean,"is_dismissed"?: boolean,"item_id"?: string | null,"name"?: string,"prev_stock_level"?: string | null,"source"?: string,"updated_at"?: string
+                    "created_at"?: string,"deleted_at"?: string | null,"household_id"?: string,"id"?: string,"is_checked"?: boolean,"is_dismissed"?: boolean,"item_id"?: string | null,"name"?: string,"prev_stock_level"?: string | null,"quantity"?: number,"sort_order"?: number,"source"?: string,"tab_id"?: string,"updated_at"?: string
                   }
                   Relationships: [
                     {
@@ -178,6 +178,12 @@ isOneToOne: false
       columns: ["household_id","item_id"]
 isOneToOne: false
       referencedRelation: "item"
+      referencedColumns: ["household_id","id"]
+    },{
+      foreignKeyName: "shopping_list_household_id_tab_id_fkey"
+      columns: ["household_id","tab_id"]
+isOneToOne: false
+      referencedRelation: "shopping_tab"
       referencedColumns: ["household_id","id"]
     }
                   ]
@@ -197,6 +203,26 @@ isOneToOne: false
       foreignKeyName: "shopping_memo_household_id_fkey"
       columns: ["household_id"]
 isOneToOne: true
+      referencedRelation: "household"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"shopping_tab": {
+                  Row: {
+                    "created_at": string,"deleted_at": string | null,"household_id": string,"id": string,"memo": string,"name": string,"updated_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"deleted_at"?: string | null,"household_id": string,"id"?: string,"memo"?: string,"name": string,"updated_at"?: string
+                  }
+                  Update: {
+                    "created_at"?: string,"deleted_at"?: string | null,"household_id"?: string,"id"?: string,"memo"?: string,"name"?: string,"updated_at"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "shopping_tab_household_id_fkey"
+      columns: ["household_id"]
+isOneToOne: false
       referencedRelation: "household"
       referencedColumns: ["id"]
     }

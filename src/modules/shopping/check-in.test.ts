@@ -4,8 +4,8 @@ import { checkInTotal, initialEdits, planCheckIn, toRegistrationInput } from "./
 import type { ShoppingListEntry } from "./types";
 
 const entry = (id: string, name: string, over: Partial<ShoppingListEntry> = {}): ShoppingListEntry => ({
-  id, householdId: "h1", createdAt: `2026-11-14T00:00:0${id.length}Z`, updatedAt: "t", itemId: null, name, source: "manual",
-  isChecked: true, isDismissed: false, prevStockLevel: null, deletedAt: null, ...over,
+  id, householdId: "h1", tabId: "h1", createdAt: `2026-11-14T00:00:0${id.length}Z`, updatedAt: "t", itemId: null, name, source: "manual",
+  isChecked: true, quantity: 1, sortOrder: 1, prevStockLevel: null, deletedAt: null, ...over,
 });
 const milk = item("milk", "牛乳", { lastExpiryDays: 10 });
 const mayo = item("mayo", "マヨ", { tracking: "level", unitId: null, stockLevel: "full", genreId: "g-season" });
@@ -16,7 +16,7 @@ const TODAY = "2026-10-23";
 describe("planCheckIn(カード分け)", () => {
   it("チェックした行だけ。数の既存 = count、残量の既存 = levelEntries、無い名前 = new。手入力の行も名前で品物に当てる(L-06)", () => {
     const plan = planCheckIn(
-      [entry("a", "牛乳", { itemId: "milk", source: "low" }), entry("b", "マヨ"), entry("c", "バナナ"), entry("d", "ラップ"), entry("e", "未チェック", { isChecked: false }), entry("f", "外した", { isDismissed: true })],
+      [entry("a", "牛乳", { itemId: "milk", source: "low" }), entry("b", "マヨ"), entry("c", "バナナ"), entry("d", "ラップ"), entry("e", "未チェック", { isChecked: false })],
       d,
     );
     expect(plan.cards.map((c) => [c.entry.id, c.kind])).toEqual([["a", "count"], ["c", "new"], ["d", "count"]]);

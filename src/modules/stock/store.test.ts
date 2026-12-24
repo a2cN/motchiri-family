@@ -1143,7 +1143,7 @@ describe("補充の目安の変更(3b、R3-9)", () => {
 describe("品物の削除と買い物リストの行(3b、R3-11・ADR 0010)", () => {
   const entry = (id: string, over: Partial<ShoppingListEntry> = {}): ShoppingListEntry => ({
     id, householdId: "h1", createdAt: "2026-10-23T00:00:00Z", updatedAt: "2026-10-23T00:00:00Z", itemId: "milk", name: "牛乳", source: "regular",
-    isChecked: true, isDismissed: false, prevStockLevel: null, deletedAt: null, ...over,
+    isChecked: true, quantity: 1, sortOrder: 1, tabId: "h1", prevStockLevel: null, deletedAt: null, ...over,
   });
   it("削除の前に控えをもらい、元に戻すと品物の作り直しのあとで行を戻す", async () => {
     const order: string[] = [];

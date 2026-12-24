@@ -56,3 +56,11 @@
 @utility top-visible {
   top: calc(var(--safe-top) + var(--keyboard-pan));
 }
+
+/* 横に送る帯(買い物リストのタブ)。スクロールバーは出さない */
+@utility no-scrollbar {
+  scrollbar-width: none;
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}

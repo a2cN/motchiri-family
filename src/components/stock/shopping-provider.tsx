@@ -5,6 +5,7 @@ import { useAuth } from "@/components/auth/auth-context";
 import { DexieShoppingLocal } from "@/lib/local/shopping-local";
 import { ShoppingStore, type ShoppingFailureNotice } from "@/modules/shopping/store";
 import type { ShoppingSnapshot } from "@/modules/shopping/types";
+import { restockSource } from "@/modules/stock/restock";
 import type { StockStore } from "@/modules/stock/store";
 import { notify } from "./bits";
 
@@ -34,11 +35,11 @@ export function ShoppingProvider({ stockStore, children }: { stockStore: StockSt
     store.start();
     stockStore.setShoppingHooks(store);
     const off = store.onFailure((n) => notify(shoppingFailureMessage(n)));
-    // 手入力の候補: 倉庫の store が読み込めたら、品物の名前の写しを渡す(読むだけ。ADR 0004 §1)
+    // 手入力の候補と「いつもの・減ったものを追加」の中身: 倉庫の store が読み込めたら、品物の名前の写しを渡す(読むだけ。ADR 0004 §1)
     const feed = () => {
       const snap = stockStore.getSnapshot();
       if (snap.load === "ready") {
-        store.setCandidates(snap.data.items.map((i) => ({ id: i.id, name: i.name, itemKind: i.itemKind })).sort((a, b) => a.name.localeCompare(b.name, "ja")));
+        store.setCandidates(snap.data.items.map((i) => ({ id: i.id, name: i.name, itemKind: i.itemKind, autoSource: restockSource(i, snap.data.stocks) })).sort((a, b) => a.name.localeCompare(b.name, "ja")));
       }
     };
     feed();

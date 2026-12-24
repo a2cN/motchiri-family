@@ -15,9 +15,9 @@ export const FIXED_NOW = new Date("2026-10-23T12:00:00+09:00"); // 金曜。期�
  * "shopping"(stock-shopping.spec.ts。L1・L2)、"lshots"(stock-shopping-screens.spec.ts。LS)、
  * "sync"(stock-shopping-sync.spec.ts。Y1・Y2)、"offline"(stock-shopping-offline.spec.ts。O1・O2)、
  * "feedback"(stock-shopping-feedback.spec.ts。FB。stock-feedback part 2)、"safe"(safe-area.spec.ts。SA。stock-feedback part 1)、
- * "layout"(stock-layout.spec.ts。LY)
+ * "layout"(stock-layout.spec.ts。LY)、"lists"(stock-lists.spec.ts。T1・T2)
  */
-export type Suite = "main" | "shots" | "master" | "mshots" | "supply" | "sshots" | "shopping" | "lshots" | "sync" | "offline" | "feedback" | "safe" | "layout";
+export type Suite = "main" | "shots" | "master" | "mshots" | "supply" | "sshots" | "shopping" | "lshots" | "sync" | "offline" | "feedback" | "safe" | "layout" | "lists";
 
 const SUITE_KEYS: Record<Suite, { household: string; email: (n: 1 | 2) => string }> = {
   main: { household: "HOUSEHOLD_ID", email: (n) => `S${n}_EMAIL` },
@@ -33,6 +33,7 @@ const SUITE_KEYS: Record<Suite, { household: string; email: (n: 1 | 2) => string
   feedback: { household: "FEEDBACK_HOUSEHOLD_ID", email: () => "FB_EMAIL" },
   safe: { household: "SAFE_HOUSEHOLD_ID", email: () => "SA_EMAIL" },
   layout: { household: "LAYOUT_HOUSEHOLD_ID", email: () => "LY_EMAIL" },
+  lists: { household: "LISTS_HOUSEHOLD_ID", email: (n) => `T${n}_EMAIL` },
 };
 
 export function stockWho(info: TestInfo, n: 1 | 2, suite: Suite = "main") {
@@ -59,11 +60,13 @@ export function resetStock(household: string) {
  * 消す順が逆だと、ジャンルの既定の場所・品物の参照で止まる(30_architecture.md Interfaces §10)。
  */
 export function resetMasters(household: string) {
-  sql(`delete from public.item where household_id = '${household}'`);
-  sql(`delete from public.genre where household_id = '${household}'`);
-  sql(`delete from public.location where household_id = '${household}'`);
-  sql(`delete from public.unit where household_id = '${household}'`);
-  sql(`select private.seed_household_masters('${household}')`);
+  sql(`do $$ begin
+    delete from public.item where household_id = '${household}';
+    delete from public.genre where household_id = '${household}';
+    delete from public.location where household_id = '${household}';
+    delete from public.unit where household_id = '${household}';
+    perform private.seed_household_masters('${household}');
+  end $$`);
 }
 
 /** 食材のうち、いつものにする品物(名前)を決める */
@@ -189,10 +192,18 @@ export async function openSupply(page: Page, info: TestInfo, who: 1 | 2 = 1, sui
   await expect(page.locator("h1")).toHaveText("日用品");
 }
 
-/** 買い物リスト・メモを初期の状態にする(shopping_list は削除の権限が無いので、DB に直接つないで消す) */
+/** 買い物リストを初期の状態(空のタブ「買い物リスト」が1つ)にする(削除の権限が無いので、DB に直接つないで消す) */
 export function resetShopping(household: string) {
-  sql(`delete from public.shopping_list where household_id = '${household}'`);
-  sql(`update public.shopping_memo set body = '' where household_id = '${household}'`);
+  sql(`with l as (delete from public.shopping_list where household_id = '${household}'), t as (delete from public.shopping_tab where household_id = '${household}' and id <> household_id)
+    update public.shopping_tab set name = '買い物リスト', memo = '', deleted_at = null where id = '${household}'`);
+}
+
+/** 品物を、最初のタブに載せておく(端末の「いつもの・減ったものを追加」と同じ形の行)。names の順に並ぶ */
+export function seedShopping(household: string, names: string[]) {
+  sql(`insert into public.shopping_list (household_id, tab_id, item_id, name, source, sort_order)
+    select i.household_id, i.household_id, i.id, i.name, case when i.is_regular then 'regular' when i.stock_level = 'out' then 'out' else 'low' end, n.ord
+    from unnest(array[${names.map((n) => q(n)).join(", ")}]) with ordinality as n (name, ord)
+    join public.item as i on i.household_id = '${household}' and i.name = n.name`);
 }
 
 /** 固定した時刻でログインし、買い物リストの画面を開く */

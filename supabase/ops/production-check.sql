@@ -85,7 +85,7 @@ select "check", ok, detail from (
   union all
   select 5, 'authenticated の権限が一覧のとおり(倉庫のテーブル5つ・買い物リストとメモを含む)',
     coalesce((select string_agg(relname || ':' || privs, ' / ' order by relname) from authed_privs), '')
-      = 'genre:DELETE,INSERT,SELECT,UPDATE / household:SELECT / item:DELETE,INSERT,SELECT,UPDATE / item_stock:DELETE,INSERT,SELECT,UPDATE / location:DELETE,INSERT,SELECT,UPDATE / member:SELECT / shopping_list:INSERT,SELECT,UPDATE / shopping_memo:SELECT,UPDATE / unit:DELETE,INSERT,SELECT,UPDATE',
+      = 'genre:DELETE,INSERT,SELECT,UPDATE / household:SELECT / item:DELETE,INSERT,SELECT,UPDATE / item_stock:DELETE,INSERT,SELECT,UPDATE / location:DELETE,INSERT,SELECT,UPDATE / member:SELECT / shopping_list:INSERT,SELECT,UPDATE / shopping_memo:SELECT,UPDATE / shopping_tab:INSERT,SELECT,UPDATE / unit:DELETE,INSERT,SELECT,UPDATE',
     coalesce((select string_agg(relname || ':' || privs, ' / ' order by relname) from authed_privs), '(なし)')
   union all
   select 6, 'ポリシーの数(household 1・member 1)',
@@ -159,30 +159,39 @@ select "check", ok, detail from (
   select 22, 'item.purchased_on がある。shopping_list の名前付きの制約2つと部分の一意の索引がある',
     (select count(*) from information_schema.columns where table_schema = 'public' and table_name = 'item' and column_name = 'purchased_on') = 1
       and (select count(*) from pg_constraint where conrelid = to_regclass('public.shopping_list') and conname in ('shopping_list_manual_unlinked', 'shopping_list_auto_linked')) = 2
-      and (select count(*) from pg_indexes where schemaname = 'public' and indexname = 'shopping_list_one_auto_per_item') = 1,
+      and (select count(*) from pg_indexes where schemaname = 'public' and indexname = 'shopping_list_one_item_per_tab') = 1,
     (select count(*) from information_schema.columns where table_schema = 'public' and table_name = 'item' and column_name = 'purchased_on')::text || ' 列 / '
       || (select count(*) from pg_constraint where conrelid = to_regclass('public.shopping_list') and conname in ('shopping_list_manual_unlinked', 'shopping_list_auto_linked'))::text || ' 制約 / '
-      || (select count(*) from pg_indexes where schemaname = 'public' and indexname = 'shopping_list_one_auto_per_item')::text || ' 索引'
+      || (select count(*) from pg_indexes where schemaname = 'public' and indexname = 'shopping_list_one_item_per_tab')::text || ' 索引'
   union all
-  select 23, '3b の trigger が11個そろう',
+  select 23, '買い物リストとメモの trigger が9個そろう',
     (select count(*) from pg_trigger as t where not t.tgisinternal and t.tgname in (
-      'item_shopping_sync', 'item_shopping_release', 'item_stock_shopping_sync', 'shopping_list_before_write', 'shopping_list_check_level',
-      'shopping_list_resync', 'shopping_list_broadcast', 'shopping_memo_broadcast', 'shopping_list_set_updated_at', 'shopping_memo_set_updated_at',
-      'household_seed_shopping_memo')) = 11,
+      'item_shopping_sync', 'item_shopping_release', 'shopping_list_before_write', 'shopping_list_check_level', 'shopping_list_broadcast', 'shopping_memo_broadcast', 'shopping_list_set_updated_at', 'shopping_memo_set_updated_at',
+      'household_seed_shopping_memo')) = 9,
     (select count(*) from pg_trigger as t where not t.tgisinternal and t.tgname in (
-      'item_shopping_sync', 'item_shopping_release', 'item_stock_shopping_sync', 'shopping_list_before_write', 'shopping_list_check_level',
-      'shopping_list_resync', 'shopping_list_broadcast', 'shopping_memo_broadcast', 'shopping_list_set_updated_at', 'shopping_memo_set_updated_at',
-      'household_seed_shopping_memo'))::text || ' / 11'
+      'item_shopping_sync', 'item_shopping_release', 'shopping_list_before_write', 'shopping_list_check_level', 'shopping_list_broadcast', 'shopping_memo_broadcast', 'shopping_list_set_updated_at', 'shopping_memo_set_updated_at',
+      'household_seed_shopping_memo'))::text || ' / 9'
   union all
   select 24, 'すべての世帯に買い物メモの行が1つ(世帯の数 = メモの数)',
     (select count(*) from public.household) = (select count(*) from public.shopping_memo),
     (select count(*) from public.household)::text || ' / ' || (select count(*) from public.shopping_memo)::text
   union all
-  select 25, 'private の3bの関数が anon・全員から実行できない(shopping_list_sync_item だけ authenticated が実行できる)',
-    (select count(*) from fn where nspname = 'private' and proname in ('shopping_list_sync_item', 'item_shopping_sync', 'item_shopping_release', 'item_stock_shopping_sync', 'shopping_list_before_write', 'shopping_list_check_level', 'shopping_list_resync', 'seed_shopping_memo')) = 8
-      and (select count(*) from fn where proname in ('shopping_list_sync_item', 'item_shopping_sync', 'item_shopping_release', 'item_stock_shopping_sync', 'shopping_list_before_write', 'shopping_list_check_level', 'shopping_list_resync', 'seed_shopping_memo') and oid in (select oid from anon_fn_exec)) = 0,
-    (select count(*) from fn where nspname = 'private' and proname in ('shopping_list_sync_item', 'item_shopping_sync', 'item_shopping_release', 'item_stock_shopping_sync', 'shopping_list_before_write', 'shopping_list_check_level', 'shopping_list_resync', 'seed_shopping_memo'))::text || ' 関数 / anon 実行 '
-      || (select count(*) from fn where proname in ('shopping_list_sync_item', 'item_shopping_sync', 'item_shopping_release', 'item_stock_shopping_sync', 'shopping_list_before_write', 'shopping_list_check_level', 'shopping_list_resync', 'seed_shopping_memo') and oid in (select oid from anon_fn_exec))::text || ' 件'
+  select 25, 'private の買い物の関数9個が anon・全員から実行できない',
+    (select count(*) from fn where nspname = 'private' and proname in ('item_shopping_sync', 'item_shopping_release', 'shopping_list_before_write', 'shopping_list_check_level', 'seed_shopping_memo', 'shopping_tab_before_write', 'shopping_tab_after_write', 'shopping_memo_to_tab', 'seed_shopping_tab')) = 9
+      and (select count(*) from fn where proname in ('item_shopping_sync', 'item_shopping_release', 'shopping_list_before_write', 'shopping_list_check_level', 'seed_shopping_memo', 'shopping_tab_before_write', 'shopping_tab_after_write', 'shopping_memo_to_tab', 'seed_shopping_tab') and oid in (select oid from anon_fn_exec)) = 0,
+    (select count(*) from fn where nspname = 'private' and proname in ('item_shopping_sync', 'item_shopping_release', 'shopping_list_before_write', 'shopping_list_check_level', 'seed_shopping_memo', 'shopping_tab_before_write', 'shopping_tab_after_write', 'shopping_memo_to_tab', 'seed_shopping_tab'))::text || ' 関数 / anon 実行 '
+      || (select count(*) from fn where proname in ('item_shopping_sync', 'item_shopping_release', 'shopping_list_before_write', 'shopping_list_check_level', 'seed_shopping_memo', 'shopping_tab_before_write', 'shopping_tab_after_write', 'shopping_memo_to_tab', 'seed_shopping_tab') and oid in (select oid from anon_fn_exec))::text || ' 件'
+  union all
+  select 26, '買い物リストのタブ: RLS 有効・ポリシー3・trigger 6。どの世帯にも生きているタブがあり、行はすべてタブに入っている',
+    (select count(*) from tbl where nspname = 'public' and relname = 'shopping_tab' and relrowsecurity) = 1
+      and (select count(*) from pg_policies where schemaname = 'public' and tablename = 'shopping_tab') = 3
+      and (select count(*) from pg_trigger as t where not t.tgisinternal and t.tgname in ('household_seed_shopping_tab', 'shopping_tab_before_write', 'shopping_tab_set_updated_at', 'shopping_tab_after_write', 'shopping_tab_broadcast', 'shopping_memo_to_tab')) = 6
+      and not exists (select 1 from public.household as h where not exists (select 1 from public.shopping_tab as t where t.household_id = h.id and t.deleted_at is null)),
+    (select count(*) from public.shopping_tab where deleted_at is null)::text || ' タブ / 生きている行 ' || (select count(*) from public.shopping_list where deleted_at is null)::text
+  union all
+  select 27, '自動で載せる trigger が残っていない(stock-lists で外した)',
+    (select count(*) from pg_trigger as t where not t.tgisinternal and t.tgname in ('item_stock_shopping_sync', 'shopping_list_resync')) = 0,
+    (select count(*) from pg_trigger as t where not t.tgisinternal and t.tgname in ('item_stock_shopping_sync', 'shopping_list_resync'))::text || ' 個'
   union all
   select 18, '世帯ごとの初期マスタの件数(ジャンル10・場所4・単位7)',
     (select count(*) from masters where genres < 10 or locations < 4 or units < 7) = 0,

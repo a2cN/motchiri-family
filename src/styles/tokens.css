@@ -39,6 +39,8 @@
   --check-radius: 9999px;
   --shadow-card: none;
   --shadow-bar: none;
+  /* 持ち上がったもの(並べ替え中の行、⋯ のメニュー)だけの影 */
+  --shadow-lift: 0 6px 18px rgb(90 52 64 / 22%);
   --card-border-width: 1px;
   --weight-strong: 500;
   --weight-heading: 700;
@@ -88,6 +90,7 @@
 
   --shadow-card: var(--shadow-card);
   --shadow-bar: var(--shadow-bar);
+  --shadow-lift: var(--shadow-lift);
 
   /* 太さ: font-strong(品物名・ボタンの文字)、font-heading(見出し) */
   --font-weight-strong: var(--weight-strong);

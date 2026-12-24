@@ -1,8 +1,8 @@
-import { expect, test, type BrowserContextOptions, type Locator, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { findBottomOverlap, findHorizontalOverflow, findSmallInputs, findSmallTapTargets } from "./checks";
 import { sql } from "./db";
-import { trackWrites } from "./shopping-helpers";
-import { openShoppingList, openSupply, resetMasters, resetShopping, seedStock, seedSupplies, stockHousehold } from "./stock-helpers";
+import { addManual, checkbox, chooseMenu, contextOptions, dbEntries, dbEntry, dbMemo, goOffline, goOnline, removeRow, rowNames, rowOf, trackWrites, wait } from "./shopping-helpers";
+import { openShoppingList, openSupply, resetMasters, resetShopping, seedShopping, seedStock, seedSupplies, stockHousehold } from "./stock-helpers";
 
 // 倉庫 run 3b(stock-shopping)の E2E(30_architecture.md Interfaces §12): 買い物リスト・買い物メモ・在庫登録・補充の目安・タブとサイドバー・R3-16。
 // 端末への保存・service worker・電波の無い起動は別の spec(stock-shopping-offline など)。R3-11 の 6 秒の控えは最後のテスト。
@@ -10,42 +10,18 @@ import { openShoppingList, openSupply, resetMasters, resetShopping, seedStock, s
 // どの変更も、画面で見えるだけでなく DB に保存されている(poll)ことを確かめる。
 test.describe.configure({ mode: "serial" });
 const SUITE = "shopping" as const;
-const wait = { timeout: 10_000 };
 
 const q = (s: string) => `'${s.replace(/'/g, "''")}'`;
-const rowOf = (page: Page, name: string) => page.locator("li", { has: page.getByRole("button", { name: `${name}を外す` }) });
 const qty = (page: Page, name: string) => page.getByRole("textbox", { name: `${name}の個数` });
-const checkbox = (page: Page, name: string) => rowOf(page, name).getByRole("checkbox");
 /** 画面に見えている方の入力欄(スマホ・iPad 縦は下の帯、iPad 以上はリストの上) */
 const addInput = (page: Page) => page.locator('input[id^="shopping-add-"]:visible');
 const addButton = (page: Page) => page.locator('form:has(input[id^="shopping-add-"]:visible)').getByRole("button", { name: "追加" });
-async function addManual(page: Page, name: string) {
-  await addInput(page).fill(name);
-  await addButton(page).click();
-}
 /** 入力して欄を外す(文字を打つ間は下の帯が隠れる = 「登録する」が見えなくなるため) */
 async function typeIn(locator: Locator, value: string) {
   await locator.fill(value);
   await locator.blur();
 }
-async function goOffline(page: Page) {
-  await page.context().setOffline(true);
-  await page.evaluate(() => window.dispatchEvent(new Event("offline")));
-}
-async function goOnline(page: Page) {
-  await page.context().setOffline(false);
-  await page.evaluate(() => window.dispatchEvent(new Event("online")));
-}
-function contextOptions(use: Record<string, unknown>): BrowserContextOptions {
-  const keys = ["viewport", "userAgent", "deviceScaleFactor", "isMobile", "hasTouch", "baseURL"];
-  return Object.fromEntries(keys.filter((k) => k in use).map((k) => [k, use[k]])) as BrowserContextOptions;
-}
 
-type DbEntry = { id: string; name: string; source: string; is_checked: boolean; is_dismissed: boolean; prev_stock_level: string | null; deleted_at: string | null; item_id: string | null };
-/** 生きている行(削除の印の無いもの) */
-const dbEntries = (h: string) =>
-  sql(`select id, name, source, is_checked, is_dismissed, prev_stock_level, deleted_at, item_id from public.shopping_list where household_id = '${h}' and deleted_at is null order by created_at, id`) as DbEntry[];
-const dbEntry = (h: string, name: string) => dbEntries(h).find((e) => e.name === name);
 const dbItem = (h: string, name: string) =>
   sql(`select id, stock_level, purchased_on::text as purchased_on, restock_at_count::float8 as restock_at_count, restock_at_level, tracking, item_kind from public.item where household_id = '${h}' and name = ${q(name)}`)[0] as
     | { id: string; stock_level: string | null; purchased_on: string | null; restock_at_count: number | null; restock_at_level: string | null; tracking: string; item_kind: string }
@@ -55,14 +31,14 @@ const dbStocks = (h: string, name: string) =>
     `select s.quantity::float8 as quantity, s.purchased_on::text as purchased_on, s.expires_on::text as expires_on from public.item_stock s
      join public.item i on i.id = s.item_id where s.household_id = '${h}' and i.name = ${q(name)} order by s.created_at, s.id`,
   ) as { quantity: number; purchased_on: string; expires_on: string | null }[];
-const dbMemo = (h: string) => String(sql(`select body from public.shopping_memo where household_id = '${h}'`)[0]?.body ?? "");
 
 test.beforeEach(async ({}, info) => {
   const household = stockHousehold(info, SUITE);
   resetMasters(household);
   resetShopping(household);
-  // 品物の入れ方は 3a までと同じ(残量の品物の目安は △で、数の品物は なし)。しょうゆ(残量 △)は自動で「減った」として載る
+  // 品物の入れ方は 3a までと同じ(残量の品物の目安は △で、数の品物は なし)。しょうゆ(残量 △)を「減った」で載せておく
   seedStock(household);
+  seedShopping(household, ["しょうゆ"]);
 });
 
 // ---- タブとサイドバー(R3-5) ----
@@ -82,7 +58,7 @@ test("タブ3つ(スマホ・iPad 縦)・サイドバー5項目(iPad 横)。買�
   await addManual(page, "豆乳");
   await expect(rowOf(page, "豆乳")).toBeVisible();
   await checkbox(page, "豆乳").click();
-  await page.getByRole("link", { name: /^在庫に登録/ }).click();
+  await chooseMenu(page, /^在庫に登録/);
   await expect(page.locator("h1")).toHaveText("在庫に登録");
   if (landscape) await expect(nav.getByRole("link", { name: "買い物リスト" })).toHaveAttribute("aria-current", "page");
   else await expect(nav).toHaveCount(0);
@@ -90,37 +66,38 @@ test("タブ3つ(スマホ・iPad 縦)・サイドバー5項目(iPad 横)。買�
   await expect(page.locator("h1")).toHaveText("買い物リスト");
 });
 
-// ---- 自動で載る・外す・戻す ----
-test("自動で載る: いつもの・残量の目安 △(しょうゆ)が載り、発生元の印が出る。外す →「元に戻す」で並びごと戻り、保存される。外した行は条件を満たしても作り直されない", async ({ page }, info) => {
+// ---- いつもの・減ったものを追加(自動では載らない。OD-stock-lists-02) ----
+test("いつもの・減ったものを追加: 自動では載らず、ボタンで開いているリストに載る。元に戻せる。消した品物は、また数に入る", async ({ page }, info) => {
   const h = stockHousehold(info, SUITE);
-  sql(`update public.item set is_regular = true where household_id = '${h}' and name = '牛乳'`);
+  resetShopping(h);
   await openShoppingList(page, info);
+  await expect(page.getByText("「買い物リスト」は空です")).toBeVisible();
+  sql(`update public.item set is_regular = true where household_id = '${h}' and name = '牛乳'`); // 開いたまま変わっても、行は載らない
+  const auto = page.getByRole("button", { name: /^いつもの・減ったものを追加/ });
+  await expect(auto).toHaveText("いつもの・減ったものを追加(2件)", wait);
+  await expect(page.locator("li[data-entry]")).toHaveCount(0);
+  expect(dbEntries(h)).toEqual([]);
+  // 載せる →「元に戻す」→ もう一度
+  await auto.click();
+  await expect(page.getByText("2件を追加しました")).toBeVisible();
+  expect(await rowNames(page)).toEqual(["しょうゆ", "牛乳"]); // 減った → いつもの
+  await page.getByRole("button", { name: "元に戻す" }).click();
+  await expect(page.locator("li[data-entry]")).toHaveCount(0);
+  await auto.click();
   await expect(rowOf(page, "牛乳")).toContainText("いつもの");
   await expect(rowOf(page, "しょうゆ")).toContainText("減った");
-  await expect(rowOf(page, "マヨネーズ")).toHaveCount(0);
-  const before = await page.locator("main ul li").allInnerTexts();
-
-  // 外す → すぐ「元に戻す」(通知は 6 秒で消える。DB の確かめを挟まない)
-  await page.getByRole("button", { name: "牛乳を外す" }).click();
-  await expect(rowOf(page, "牛乳")).toHaveCount(0);
-  await expect(page.getByText("牛乳を外しました")).toBeVisible();
-  await page.getByRole("button", { name: "元に戻す" }).click();
-  await expect(rowOf(page, "牛乳")).toBeVisible();
-  await expect.poll(() => dbEntry(h, "牛乳")?.is_dismissed).toBe(false);
-  expect(await page.locator("main ul li").allInnerTexts()).toEqual(before); // 並びも戻る
-  // もう一度外す。外した行は、在庫・いつもの が変わっても作り直されない(行は1つのまま、画面には出ない)
-  await page.getByRole("button", { name: "牛乳を外す" }).click();
-  await expect(rowOf(page, "牛乳")).toHaveCount(0);
-  await expect.poll(() => dbEntry(h, "牛乳")?.is_dismissed).toBe(true);
-  sql(`update public.item set is_regular = false where household_id = '${h}' and name = '牛乳'`);
-  sql(`update public.item set is_regular = true where household_id = '${h}' and name = '牛乳'`);
-  expect(dbEntries(h).filter((e) => e.name === "牛乳")).toHaveLength(1);
+  await expect(auto).toHaveCount(0); // 0件なら出さない
+  await expect.poll(() => dbEntries(h).map((e) => [e.name, e.source, e.item_id !== null]), wait).toEqual([["しょうゆ", "low", true], ["牛乳", "regular", true]]);
+  // 消すと、また足せる
+  await removeRow(page, "牛乳");
+  await expect(auto).toHaveText("いつもの・減ったものを追加(1件)");
+  await expect.poll(() => dbEntries(h).map((e) => e.name), wait).toEqual(["しょうゆ"]);
   await page.reload();
-  await expect(rowOf(page, "牛乳")).toHaveCount(0);
   await expect(rowOf(page, "しょうゆ")).toBeVisible();
+  await expect(rowOf(page, "牛乳")).toHaveCount(0);
 });
 
-test("手入力: 追加・前後の空白を除く・同じ名前は足さず入力欄に残して知らせる・候補から選べる・外すと消える(元に戻せる)", async ({ page }, info) => {
+test("手入力: 追加・前後の空白を除く・同じ名前は足さず入力欄に残して知らせる・候補から選べる・消せる(元に戻せる)", async ({ page }, info) => {
   test.setTimeout(90_000); // DB の確かめ(CLI)が多く、並列の実行では 30 秒を超えることがある
   const h = stockHousehold(info, SUITE);
   const settled = trackWrites(page);
@@ -145,18 +122,18 @@ test("手入力: 追加・前後の空白を除く・同じ名前は足さず入
   await page.getByRole("group", { name: "品物名の候補" }).getByRole("button", { name: "ヨーグルト" }).click();
   await expect(rowOf(page, "ヨーグルト")).toContainText("手入力");
   await expect.poll(() => dbEntry(h, "ヨーグルト")?.item_id).toBeNull();
-  // 外す(手入力は削除の印)→ すぐ「元に戻す」(通知は 6 秒で消える)
-  await page.getByRole("button", { name: "豆乳を外す" }).click();
+  // 消す(削除の印)→ すぐ「元に戻す」(通知は 6 秒で消える)
+  await removeRow(page, "豆乳");
   await expect(rowOf(page, "豆乳")).toHaveCount(0);
   await page.getByRole("button", { name: "元に戻す" }).click();
   await expect(rowOf(page, "豆乳")).toBeVisible();
-  await settled(); // 「外す」と「元に戻す」が両方届いてから(DB の値だけでは、外すが届く前でも通る)
+  await settled(); // 「消す」と「元に戻す」が両方届いてから(DB の値だけでは、消すが届く前でも通る)
   await expect.poll(() => dbEntry(h, "豆乳")?.name).toBe("豆乳");
   await page.reload();
   await expect(rowOf(page, "豆乳")).toBeVisible();
   await expect(rowOf(page, "ヨーグルト")).toBeVisible();
-  // もう一度外すと、削除の印が保存され、再読み込みしても出ない
-  await page.getByRole("button", { name: "豆乳を外す" }).click();
+  // もう一度消すと、削除の印が保存され、再読み込みしても出ない
+  await removeRow(page, "豆乳");
   await expect.poll(() => dbEntry(h, "豆乳")).toBeUndefined();
   await page.reload();
   await expect(rowOf(page, "ヨーグルト")).toBeVisible();
@@ -169,10 +146,10 @@ test("チェック: 行は動かず、残量の品物(しょうゆ)は ○ に�
   await openShoppingList(page, info);
   await addManual(page, "豆乳");
   await expect(rowOf(page, "豆乳")).toBeVisible();
-  const order = await page.locator("main ul li").allInnerTexts();
+  const order = await page.locator("li[data-entry]").allInnerTexts();
   await checkbox(page, "しょうゆ").click();
   await expect(checkbox(page, "しょうゆ")).toBeChecked();
-  expect(await page.locator("main ul li").allInnerTexts()).toEqual(order); // チェックしても動かない
+  expect(await page.locator("li[data-entry]").allInnerTexts()).toEqual(order); // チェックしても動かない
   await expect.poll(() => dbItem(h, "しょうゆ")?.stock_level).toBe("full");
   const item = dbItem(h, "しょうゆ");
   expect(item?.purchased_on).toBe("2026-10-23".replace("2026-10-23", String(sql("select (now() at time zone 'Asia/Tokyo')::date::text as d")[0].d)));
@@ -199,8 +176,7 @@ test("在庫登録: 数の食材(牛乳)に足す・残量の品物(しょうゆ
   await checkbox(page, "牛乳").click();
   await checkbox(page, "豆乳").click();
   await checkbox(page, "しょうゆ").click();
-  await expect(page.getByRole("link", { name: "在庫に登録(3件)" })).toBeVisible();
-  await page.getByRole("link", { name: "在庫に登録(3件)" }).click();
+  await chooseMenu(page, "在庫に登録(3件)");
   await expect(page.locator("h1")).toHaveText("在庫に登録");
   // 残量の品物の欄
   await expect(page.getByRole("heading", { name: "残量で管理する品物" })).toBeVisible();
@@ -229,30 +205,31 @@ test("在庫登録: 数の食材(牛乳)に足す・残量の品物(しょうゆ
   expect(dbItem(h, "豆乳")).toMatchObject({ tracking: "count", item_kind: "food", restock_at_count: null });
   expect(dbStocks(h, "豆乳")).toMatchObject([{ quantity: 1 }]);
   expect(dbItem(h, "しょうゆ")?.stock_level).toBe("full");
-  // チェック済みの行が消え、しょうゆ(○ になったので条件を外れた)も載らない
+  // チェック済みの行が消え、しょうゆ(○ のまま)も消える
   await expect(rowOf(page, "牛乳")).toHaveCount(0);
   await expect(rowOf(page, "豆乳")).toHaveCount(0);
   await expect(rowOf(page, "しょうゆ")).toHaveCount(0);
   expect(dbEntries(h)).toEqual([]);
 });
 
-test("在庫登録: 数の日用品は今の数に足す(R3-18。最初の行に足し、行は増えない)。いつものを確定すると未チェックで戻る", async ({ page }, info) => {
+test("在庫登録: 数の日用品は今の数に足す(R3-18。最初の行に足し、行は増えない)。いつものを確定すると、行は消えて「いつもの・減ったもの」の数に戻る", async ({ page }, info) => {
   const h = stockHousehold(info, SUITE);
   seedSupplies(h);
   sql(`update public.item set is_regular = true where household_id = '${h}' and name = '牛乳'`);
+  seedShopping(h, ["牛乳"]);
   await openShoppingList(page, info);
   await addManual(page, "洗濯用洗剤");
   await checkbox(page, "洗濯用洗剤").click();
   await checkbox(page, "牛乳").click();
-  await page.getByRole("link", { name: /^在庫に登録/ }).click();
+  await chooseMenu(page, /^在庫に登録/);
   await typeIn(qty(page, "洗濯用洗剤"), "3");
   await page.getByRole("button", { name: /在庫に登録する$/ }).click();
   await expect(page.locator("h1")).toHaveText("買い物リスト");
   await expect.poll(() => dbStocks(h, "洗濯用洗剤").map((s) => s.quantity)).toEqual([5]); // 2 + 3 を1行に
-  // いつもの の牛乳は、確定で消えて、未チェックの新しい行で戻る
-  await expect(rowOf(page, "牛乳")).toBeVisible();
-  await expect(checkbox(page, "牛乳")).not.toBeChecked();
-  expect(dbEntries(h).filter((e) => e.name === "牛乳")).toMatchObject([{ is_checked: false, source: "regular" }]);
+  // いつもの の牛乳も消える(自動では戻らない)。ボタンの件数には入る
+  await expect(rowOf(page, "牛乳")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "いつもの・減ったものを追加(3件)" })).toBeVisible(); // 牛乳・食器用洗剤・ティッシュペーパー
+  expect(dbEntries(h).map((e) => e.name)).toEqual(["しょうゆ"]);
 });
 
 // ---- 買い物メモ ----
@@ -287,11 +264,19 @@ test("補充の目安: 品物の編集で 切れたら・数で決める・な�
   await group.getByRole("button", { name: "数で決める" }).click();
   await expect(page.getByLabel("補充の目安の数")).toHaveValue("1");
   await expect.poll(() => dbItem(h, "納豆")?.restock_at_count).toBe(1);
-  // 納豆の在庫は 1 パック(目安 1 以下)なので、買い物リストに「減った」で載る
+  // 納豆の在庫は 1 パック(目安 1 以下)なので、「いつもの・減ったものを追加」に入り、「減った」で載る
+  await page.goto("stock/shopping-list/");
+  await page.getByRole("button", { name: "いつもの・減ったものを追加(1件)" }).click();
+  await expect(rowOf(page, "納豆")).toContainText("減った");
   await expect.poll(() => dbEntry(h, "納豆")?.source).toBe("low");
+  await removeRow(page, "納豆");
+  await page.goto(`stock/item-edit/?id=${id}&from=stock`);
   await group.getByRole("button", { name: "切れたら" }).click();
   await expect.poll(() => dbItem(h, "納豆")?.restock_at_count).toBe(0);
-  await expect.poll(() => dbEntry(h, "納豆")).toBeUndefined(); // 在庫が 1 あるので載らない
+  await page.goto("stock/shopping-list/");
+  await expect(rowOf(page, "しょうゆ")).toBeVisible();
+  await expect(page.getByRole("button", { name: /^いつもの・減ったものを追加/ })).toHaveCount(0); // 在庫が 1 あるので入らない
+  await page.goto(`stock/item-edit/?id=${id}&from=stock`);
   await group.getByRole("button", { name: "なし" }).click();
   await expect.poll(() => dbItem(h, "納豆")?.restock_at_count).toBeNull();
   // 数で決める → 数を直して欄を離れると保存される
@@ -366,7 +351,7 @@ test("電波が無くなっても(画面を開いたまま)チェック・追加
 });
 
 // ---- 2人の反映(ST-L06。Realtime) ----
-test("2人: 片方の追加・チェック・外すが、もう片方に10秒以内に出る", async ({ page, browser }, info) => {
+test("2人: 片方の追加・チェック・消すが、もう片方に10秒以内に出る", async ({ page, browser }, info) => {
   test.setTimeout(120_000);
   const h = stockHousehold(info, SUITE);
   await openShoppingList(page, info, 1);
@@ -377,9 +362,9 @@ test("2人: 片方の追加・チェック・外すが、もう片方に10秒以
   await expect(rowOf(pageB, "豆乳")).toBeVisible(wait);
   await checkbox(pageB, "豆乳").click();
   await expect(checkbox(page, "豆乳")).toBeChecked(wait);
-  await pageB.getByRole("button", { name: "しょうゆを外す" }).click();
+  await removeRow(pageB, "しょうゆ");
   await expect(rowOf(page, "しょうゆ")).toHaveCount(0, wait);
-  await expect.poll(() => dbEntry(h, "しょうゆ")?.is_dismissed).toBe(true);
+  await expect.poll(() => dbEntry(h, "しょうゆ")).toBeUndefined();
   await contextB.close();
 });
 
@@ -410,6 +395,7 @@ test("検査: 買い物リスト・メモ・在庫登録で、横スクロール
 test("品物の削除: 自動の行(チェック済み)と同じ名前の手入力の行が消え、6秒の「元に戻す」でチェック・並びごと戻る。保存される", async ({ page }, info) => {
   const h = stockHousehold(info, SUITE);
   sql(`update public.item set is_regular = true where household_id = '${h}' and name = '牛乳'`);
+  seedShopping(h, ["牛乳"]);
   const settled = trackWrites(page);
   await openShoppingList(page, info);
   await addManual(page, "納豆"); // 品物「納豆」と同じ名前の手入力の行
@@ -419,7 +405,7 @@ test("品物の削除: 自動の行(チェック済み)と同じ名前の手入�
   await expect(checkbox(page, "牛乳")).toBeChecked();
   await expect.poll(() => dbEntry(h, "牛乳")?.is_checked, wait).toBe(true);
   await expect.poll(() => dbEntry(h, "納豆")?.name, wait).toBe("納豆");
-  const before = await page.locator("main ul li").allInnerTexts();
+  const before = await page.locator("li[data-entry]").allInnerTexts();
   const nav = page.getByRole("navigation", { name: "倉庫の画面" });
 
   for (const name of ["牛乳", "納豆"]) {
@@ -440,7 +426,7 @@ test("品物の削除: 自動の行(チェック済み)と同じ名前の手入�
   }
   await expect(checkbox(page, "牛乳")).toBeChecked(); // チェックも戻る
   await expect(checkbox(page, "納豆")).not.toBeChecked();
-  expect(await page.locator("main ul li").allInnerTexts()).toEqual(before); // 並びも戻る
+  expect(await page.locator("li[data-entry]").allInnerTexts()).toEqual(before); // 並びも戻る
   await settled(); // 削除と「元に戻す」が両方届いてから(dbItem は削除済みも返すので、削除が届く前でも通る)
   await expect.poll(() => dbItem(h, "牛乳")?.id, wait).toBeTruthy();
   await expect.poll(() => dbEntry(h, "牛乳")?.is_checked, wait).toBe(true);
@@ -448,6 +434,6 @@ test("品物の削除: 自動の行(チェック済み)と同じ名前の手入�
   await expect.poll(() => dbEntry(h, "納豆")?.item_id ?? null, wait).toBeNull();
   await page.reload();
   await expect(rowOf(page, "納豆")).toBeVisible();
-  expect(await page.locator("main ul li").allInnerTexts()).toEqual(before);
+  expect(await page.locator("li[data-entry]").allInnerTexts()).toEqual(before);
   await expect(checkbox(page, "牛乳")).toBeChecked();
 });

@@ -1,7 +1,7 @@
 import { expect, test, type Page, type TestInfo } from "@playwright/test";
 import { findBottomOverlap, findHorizontalOverflow, findSmallInputs, findSmallTapTargets } from "./checks";
 import { addManual, checkbox, dbEntry, dbMemo, goOffline, goOnline, memoBox, rowOf, setDbMemo, wait } from "./shopping-helpers";
-import { openShoppingList, resetMasters, resetShopping, seedStock, shotPath, stockHousehold, stockWho } from "./stock-helpers";
+import { openShoppingList, resetMasters, resetShopping, seedShopping, seedStock, shotPath, stockHousehold, stockWho } from "./stock-helpers";
 import { loginWith } from "./auth-helpers";
 
 // stock-feedback part 2 の E2E(30_architecture.md P2-6): F2(入口のカードのメモ2行)・F5(拒まれたときの名前)・F7(エラーが出るまでの時間)・
@@ -16,7 +16,8 @@ test.beforeEach(async ({}, info) => {
   const household = stockHousehold(info, SUITE);
   resetMasters(household);
   resetShopping(household);
-  seedStock(household); // しょうゆ(残量 △)は自動で「減った」として載る
+  seedStock(household);
+  seedShopping(household, ["しょうゆ"]);
 });
 
 async function runChecks(page: Page) {
@@ -75,6 +76,13 @@ for (const [label, body] of [["30行のメモ", LONG_30], ["空白の無い300�
   });
 }
 
+test("F2: メモの先頭が空行でも、スマホの入口のカードに本文が見える(stock-feedback の評価役 F5)", async ({ page }, info) => {
+  test.skip(!isPhone(info), "入口のカードはスマホだけ");
+  setDbMemo(stockHousehold(info, SUITE), "\n  \n\n牛乳は低脂肪");
+  await openShoppingList(page, info, 1, SUITE);
+  await expect(page.locator("[data-memo-entry-body]")).toHaveText("牛乳は低脂肪");
+});
+
 // ---- F5: 拒まれた送信の通知に、品物の名前が入る ----
 async function rejectWrites(page: Page, table: string) {
   await page.route(`${REST}/${table}*`, (route) =>
@@ -106,14 +114,21 @@ test("F5: 手入力の追加が拒まれたら「豆腐を保存できません�
   await shoot(page, info, "save-failed");
 });
 
-test("F5: メモが拒まれたら「買い物メモを保存できませんでした」。自動保存の表示は消える", async ({ page }, info) => {
+test("F5: メモが拒まれたら「買い物メモを保存できませんでした」。自動保存の表示は消え、打った文は入力欄に残る(OD-stock-feedback-13)", async ({ page }, info) => {
   await openShoppingList(page, info, 1, SUITE);
   if (isPhone(info)) await page.goto("stock/shopping-memo/");
   await expect(memoBox(page)).toBeVisible();
-  await rejectWrites(page, "shopping_memo");
+  await rejectWrites(page, "shopping_tab");
   await memoBox(page).fill("拒まれるメモ");
   await expect(page.getByText("買い物メモを保存できませんでした")).toBeVisible(wait);
   await expect(page.locator("[data-memo-save]")).toHaveAttribute("data-memo-save", "none", wait); // 空のときは幅 0 なので :visible では探さない
+  await expect(memoBox(page)).toHaveValue("拒まれるメモ");
+  expect(dbMemo(stockHousehold(info, SUITE))).toBe("");
+  // 拒まれなくなってから続きを打つと、全部が保存される
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+  await memoBox(page).fill("拒まれるメモ、続き");
+  await expect(note(page)).toHaveText("✓ 保存しました", wait);
+  await expect.poll(() => dbMemo(stockHousehold(info, SUITE)), wait).toBe("拒まれるメモ、続き");
 });
 
 // 評価役 F3(rev 3): 既存の行を続けて変えて拒まれても、通知は1つ(AC-04)
@@ -137,10 +152,9 @@ test("F2(評価役): 通信が正常なまま3秒以上打ち続けても、「�
   // 位置はページの中の位置で測る(押すと入力欄が見える所までスクロールするので、押したあとを基準にする)
   const docTop = () => memoBox(page).evaluate((el) => el.getBoundingClientRect().top + window.scrollY);
   await memoBox(page).click();
-  // 基準は自動保存の表示が出たあと(iPad は見出しの横の表示が2行に折り返して入力欄が下がる。承認済みの save-list-b-top-offline と同じ見た目なので、ここでは数えない)
+  const top0 = await docTop(); // 保存の表示は、出ていないときも場所を取る(OD-stock-lists-07)
   await page.keyboard.type("あ", { delay: 0 });
   await expect(note(page)).not.toHaveAttribute("data-memo-save", "none");
-  const top0 = await docTop();
   let moved = 0;
   for (let i = 0; i < 24; i++) {
     await page.keyboard.type("あ", { delay: 0 });
@@ -153,7 +167,7 @@ test("F2(評価役): 通信が正常なまま3秒以上打ち続けても、「�
 });
 
 // ---- F7: エラーが出るまでの時間 ----
-const FAIL_TABLES = "(shopping_list|shopping_memo|genre|location|unit|item|item_stock)";
+const FAIL_TABLES = "(shopping_list|shopping_tab|genre|location|unit|item|item_stock)";
 for (const [name, url] of [["買い物リスト", "stock/shopping-list/"], ["買い物メモ", "stock/shopping-memo/"], ["在庫登録", "stock/check-in/"]] as const) {
   test(`F7: 通信が失敗したとき、${name}は3秒以内に「つながりませんでした」と「もう一度」が出る。もう一度で読み込める`, async ({ page }, info) => {
     await loginWith(page, stockWho(info, 1, SUITE)); // 世帯の確かめ(member)は通す
@@ -238,12 +252,12 @@ test("自動保存の表示: 書く前は何も出ず、打つと「この端末
 
 test("自動保存の表示: 電波はあるが送れないまま1秒を超えると、「まだ送っていない変更」と並んで「この端末に保存しました」", async ({ page }, info) => {
   await openMemo(page, info);
-  await page.route(new RegExp(`/rest/v1/shopping_memo(\\?|$)`), (route) => (route.request().method() === "GET" ? route.continue() : route.abort("failed")));
+  await page.route(new RegExp(`/rest/v1/shopping_tab(\\?|$)`), (route) => (route.request().method() === "GET" ? route.continue() : route.abort("failed")));
   await memoBox(page).fill("送れないメモ");
   await expect(note(page)).toHaveText("✓ この端末に保存しました");
   await expect(page.getByText(/まだ送っていない変更/).first()).toBeVisible({ timeout: 4_000 });
   await shoot(page, info, "save-stuck");
-  // 位置は入力欄の上(右寄せ)
+  // 位置は入力欄の上
   const n = await note(page).boundingBox();
   const box = await memoBox(page).boundingBox();
   expect(n!.y + n!.height).toBeLessThanOrEqual(box!.y + 1);

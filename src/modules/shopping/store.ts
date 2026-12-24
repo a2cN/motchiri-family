@@ -7,10 +7,13 @@ import { TimeoutError, withTimeout } from "@/lib/timing";
 import type { RegisterResult, ShoppingHooks, UndoHandle } from "@/modules/stock/store";
 import type { RegistrationInput } from "@/modules/stock/registration";
 import { MemoryShoppingLocal } from "./memory-local";
-import { applyOps, coalesce, pendingCount, resendDelay } from "./outbox";
-import { hasVisibleName, listView } from "./list-view";
-import type {
-  CheckInResult, CheckInSubmission, EntryPatch, ItemName, NewOutboxOp, OutboxOp, ShoppingListEntry, ShoppingLocal, ShoppingMemo, ShoppingSnapshot,
+import { applyOps, coalesce, dependents, pendingCount, resendDelay } from "./outbox";
+import { autoItems, checkedEntries, listView, tabView } from "./list-view";
+import { planMove } from "./reorder";
+import {
+  DEFAULT_TAB_NAME, EPOCH, MAX_QUANTITY, MAX_TABS, MAX_TAB_NAME,
+  type CheckInResult, type CheckInSubmission, type EntryPatch, type ItemName, type NewOutboxOp, type OutboxOp, type ShoppingListEntry, type ShoppingLocal,
+  type ShoppingSnapshot, type ShoppingSource, type ShoppingTab,
 } from "./types";
 
 // 買い物リストと買い物メモの状態の入れ物(30_architecture.md Interfaces §6)。React の外の小さなクラスで、useSyncExternalStore で画面とつなぐ。
@@ -25,11 +28,10 @@ const POLL_INTERVAL_MS = 30_000;
 export const UNKNOWN_ENTRY_NAME = "買い物リスト";
 /** メモは打つたびに送らない(最後の1つにまとめて送る) */
 const MEMO_FLUSH_DELAY_MS = 600;
-/** サーバーの行が届けば必ず置き換わる、端末で作った行の更新時刻 */
-const EPOCH = "1970-01-01T00:00:00.000000+00:00";
 
 export type ShoppingFailureNotice = { kind: "save_failed" | "undo_failed"; itemName: string };
 export type AddResult = { ok: true } | { ok: false; reason: "empty" | "duplicate"; name: string };
+export type TabResult = { ok: true } | { ok: false; reason: "empty" | "limit" };
 export type ShoppingSubscribeFn = (
   householdId: string,
   onChange: (change: ShoppingChange) => void,
@@ -54,7 +56,11 @@ export class ShoppingStore implements ShoppingHooks {
   private readonly timeoutMs: number;
 
   private copy = new Map<string, ShoppingListEntry>();
-  private memoCopy: ShoppingMemo | null = null;
+  private tabCopy = new Map<string, ShoppingTab>();
+  /** 開いていたタブ(端末ごと)。消えていたら先頭のタブを開く */
+  private savedTabId: string | null = null;
+  /** 拒まれたメモの文。次に打つまで入力欄に残す(OD-stock-feedback-13) */
+  private memoDrafts = new Map<string, string>();
   private outbox: OutboxOp[] = [];
   private cursor: string | null = null;
   private candidates: ItemName[] = [];
@@ -62,8 +68,8 @@ export class ShoppingStore implements ShoppingHooks {
   private lockedSeq: number | null = null;
   /** 端末の写しの読み込みが終わった(F7) */
   private localLoaded = false;
-  /** このセッションで買い物メモを書いたか(自動保存の表示。拒まれたら false に戻す) */
-  private memoTouched = false;
+  /** このセッションでメモを書いたタブ(自動保存の表示。拒まれたら外す) */
+  private memoTouched = new Set<string>();
   /** 端末に書き終えた set_memo の seq */
   private memoOnDevice = new Set<number>();
   /** 続けて送れなかった回数(F8)と、送り直しのタイマー */
@@ -128,28 +134,39 @@ export class ShoppingStore implements ShoppingHooks {
     this.dirty = true;
     for (const l of this.listeners) l();
   }
-  private view(): { list: ShoppingListEntry[]; memo: ShoppingMemo | null } {
-    return applyOps([...this.copy.values()], this.memoCopy, this.outbox, this.householdId);
+  private view(): { list: ShoppingListEntry[]; tabs: ShoppingTab[] } {
+    return applyOps([...this.copy.values()], [...this.tabCopy.values()], this.outbox, this.householdId);
+  }
+  /** 出すタブと、開いているタブ・その行 */
+  private open(): { tabs: ShoppingTab[]; active: ShoppingTab | null; entries: ShoppingListEntry[] } {
+    const v = this.view();
+    const onlyLocal = (rows: Array<{ id: string }>, copy: Map<string, unknown>) => new Set(rows.filter((x) => !copy.has(x.id)).map((x) => x.id));
+    const tabs = tabView(v.tabs, onlyLocal(v.tabs, this.tabCopy));
+    const active = tabs.find((t) => t.id === this.savedTabId) ?? tabs[0] ?? null;
+    return { tabs, active, entries: listView(v.list, active?.id ?? null, onlyLocal(v.list, this.copy)) };
   }
   private build(): ShoppingSnapshot {
-    const v = this.view();
+    const { tabs, active, entries } = this.open();
     return {
       load: this.load,
       connection: this.connection,
-      entries: listView(v.list, new Set(v.list.filter((e) => !this.copy.has(e.id)).map((e) => e.id))),
-      memo: v.memo,
+      tabs,
+      activeTabId: active?.id ?? null,
+      entries,
+      memo: active ? (this.memoDrafts.get(active.id) ?? active.memo) : "",
       candidates: this.candidates,
+      autoCount: autoItems(this.candidates, entries).length,
       pendingCount: pendingCount(this.outbox),
       hasLocalCopy: this.cursor !== null,
       localLoaded: this.localLoaded,
-      memoSave: this.memoSaveState(),
+      memoSave: this.memoSaveState(active?.id),
       memoWaiting: this.memoTimer !== null,
     };
   }
   /** 自動保存の表示の状態。行列の最新の set_memo が端末に書けたか、サーバーが受け取ったか */
-  private memoSaveState(): ShoppingSnapshot["memoSave"] {
-    if (!this.memoTouched) return "idle";
-    const latest = [...this.outbox].reverse().find((o) => o.kind === "set_memo");
+  private memoSaveState(tabId: string | undefined): ShoppingSnapshot["memoSave"] {
+    if (!tabId || !this.memoTouched.has(tabId)) return "idle";
+    const latest = [...this.outbox].reverse().find((o) => o.kind === "set_memo" && o.tabId === tabId);
     if (!latest) return "sent";
     return this.memoOnDevice.has(latest.seq) ? "on_device" : "saving";
   }
@@ -231,10 +248,11 @@ export class ShoppingStore implements ShoppingHooks {
 
   private async init(): Promise<void> {
     // 端末のデータが読めなくても動く(正本はサーバー。写しなしの状態で始める)
-    const saved = await this.local.load().catch(() => ({ list: [], memo: null, outbox: [], candidates: [], cursor: null }) as Awaited<ReturnType<ShoppingLocal["load"]>>);
+    const saved = await this.local.load().catch(() => ({ list: [], tabs: [], activeTabId: null, outbox: [], candidates: [], cursor: null }) as Awaited<ReturnType<ShoppingLocal["load"]>>);
     if (this.stopped) return;
     for (const e of saved.list) if (!this.copy.has(e.id)) this.copy.set(e.id, e);
-    if (!this.memoCopy) this.memoCopy = saved.memo;
+    for (const t of saved.tabs) if (!this.tabCopy.has(t.id)) this.tabCopy.set(t.id, t);
+    this.savedTabId ??= saved.activeTabId;
     // init の前に enqueue された op があれば、その後ろに並べる
     const added = this.outbox;
     this.outbox = [...saved.outbox, ...added];
@@ -341,60 +359,69 @@ export class ShoppingStore implements ShoppingHooks {
       this.lockedSeq = null;
       if (result.ok) {
         this.sendFailures = 0;
-        this.dropOps([op.seq], result.rows, result.memo);
+        this.dropOps(result.duplicate ? [op.seq, ...dependents(this.outbox, op)] : [op.seq], result.rows, result.tabs);
         continue;
       }
       if (result.reason === "network" || result.reason === "timeout") return "blocked";
-      // 拒まれた(F5): 名前は行列から消す前に引く。手入力の追加が拒まれたら、サーバーに行が無いので、同じ行の後続の変更も取り下げて、知らせは1回
+      // 拒まれた(F5): 名前は行列から消す前に引く。同じ行・同じタブの後続の変更も同じ理由で拒まれるので取り下げて、知らせは1回(AC-04)
       const name = this.nameOfOp(op);
-      const seqs = [op.seq];
-      // 既存の行の変更も同じ(続けて変えて拒まれたとき、後続の変更も同じ理由で拒まれる。通知は品物について1回: AC-04)
-      if (op.kind === "insert_manual" || op.kind === "patch_entry") {
-        for (const o of this.outbox) if (o.kind === "patch_entry" && o.id === op.id && o.seq !== op.seq) seqs.push(o.seq);
+      if (op.kind === "set_memo" && !this.outbox.some((o) => o.kind === "set_memo" && o.tabId === op.tabId && o.seq !== op.seq)) {
+        this.memoTouched.delete(op.tabId);
+        this.memoDrafts.set(op.tabId, op.body);
       }
-      if (op.kind === "set_memo" && !this.outbox.some((o) => o.kind === "set_memo" && o.seq !== op.seq)) this.memoTouched = false;
-      this.dropOps(seqs, []);
+      this.dropOps([op.seq, ...dependents(this.outbox, op)], []);
       this.notify({ kind: "save_failed", itemName: name });
     }
     return "done";
   }
-  private dropOps(seqs: number[], rows: ShoppingListEntry[], memo?: ShoppingMemo): void {
+  private dropOps(seqs: number[], rows: ShoppingListEntry[], tabs: ShoppingTab[] = []): void {
     const gone = new Set(seqs);
     this.outbox = this.outbox.filter((o) => !gone.has(o.seq));
     for (const r of rows) this.copy.set(r.id, r);
-    if (memo) this.memoCopy = memo;
-    this.persist({ list: rows, memo, outboxRemove: seqs });
+    for (const t of tabs) this.tabCopy.set(t.id, t);
+    this.persist({ list: rows, tabs, outboxRemove: seqs });
     this.emit();
   }
   private nameOfOp(op: OutboxOp): string {
-    if (op.kind === "insert_manual") return op.name;
+    if (op.kind === "insert_entry" || op.kind === "insert_tab") return op.name;
     if (op.kind === "set_memo") return "買い物メモ";
-    return op.name ?? this.view().list.find((e) => e.id === op.id)?.name ?? UNKNOWN_ENTRY_NAME;
+    const rows: Array<{ id: string; name: string }> = op.kind === "patch_tab" ? this.view().tabs : this.view().list;
+    return op.name ?? rows.find((e) => e.id === op.id)?.name ?? UNKNOWN_ENTRY_NAME;
   }
-  private async send(op: OutboxOp): Promise<{ ok: true; rows: ShoppingListEntry[]; memo?: ShoppingMemo } | { ok: false; reason: StockFailure }> {
-    if (op.kind === "insert_manual") {
-      const r = await this.run((s) => this.api.insertManual({ id: op.id, householdId: this.householdId, name: op.name }, s));
+  private async send(op: OutboxOp): Promise<{ ok: true; rows: ShoppingListEntry[]; tabs?: ShoppingTab[]; duplicate?: boolean } | { ok: false; reason: StockFailure }> {
+    const { householdId } = this;
+    // 足した行・タブは次の取り込みで届く。それまで消えないよう、端末で作ったものを写しに入れる(更新時刻が古いので、届けば置き換わる)
+    const made = () => {
+      const m = applyOps([], [], [op], householdId);
+      return { rows: m.list.map((e) => ({ ...e, updatedAt: EPOCH })), tabs: m.tabs.map((t) => ({ ...t, updatedAt: EPOCH })) };
+    };
+    if (op.kind === "insert_entry") {
+      const { id, tabId, itemId, name, source, sortOrder } = op;
+      const r = await this.run((s) => this.api.insertEntry({ id, householdId, tabId, itemId, name, source, sortOrder }, s));
       if (!r.ok) return r;
-      // サーバーの行は次の取り込みで届く。それまで消えないよう、端末で作った行を写しに入れる(更新時刻が古いので、届けば置き換わる)
-      const made = applyOps([], null, [op], this.householdId).list[0];
-      return { ok: true, rows: [{ ...made, updatedAt: EPOCH }] };
+      // 同じタブに同じ品物を、もう1台が先に足していた: こちらの行は引っ込める(先の行が取り込みで届く)
+      return r.value === "duplicate" ? { ok: true, rows: [], duplicate: true } : { ok: true, ...made() };
+    }
+    if (op.kind === "insert_tab") {
+      const r = await this.run((s) => this.api.insertTab({ id: op.id, householdId, name: op.name }, s));
+      return r.ok ? { ok: true, ...made() } : r;
     }
     if (op.kind === "patch_entry") {
       const r = await this.run((s) => this.api.patchEntry(op.id, op.patch, s));
-      return r.ok ? { ok: true, rows: this.newer([r.value]) } : r;
+      return r.ok ? { ok: true, rows: this.newer([r.value], this.copy) } : r;
     }
-    const r = await this.run((s) => this.api.setMemo(this.householdId, op.body, s));
-    return r.ok ? { ok: true, rows: [], memo: r.value } : r;
+    const r = await this.run((s) => (op.kind === "patch_tab" ? this.api.patchTab(op.id, op.patch, s) : this.api.patchTab(op.tabId, { memo: op.body }, s)));
+    return r.ok ? { ok: true, rows: [], tabs: this.newer([r.value], this.tabCopy) } : r;
   }
   /** 写しより新しい行だけ(古い知らせで巻き戻さない) */
-  private newer(rows: ShoppingListEntry[]): ShoppingListEntry[] {
+  private newer<T extends { id: string; updatedAt: string }>(rows: T[], copy: Map<string, T>): T[] {
     return rows.filter((r) => {
-      const cur = this.copy.get(r.id);
+      const cur = copy.get(r.id);
       return !cur || cmpTs(r.updatedAt, cur.updatedAt) >= 0;
     });
   }
 
-  /** 差分の取り込み(決まり 5)。cursor が無ければ全部。メモは毎回1行 */
+  /** 差分の取り込み(決まり 5)。cursor が無ければ全部 */
   private async pull(): Promise<void> {
     if (this.stopped || this.connection === "offline") return;
     let since: string | null = null;
@@ -402,50 +429,53 @@ export class ShoppingStore implements ShoppingHooks {
       const ms = Date.parse(this.cursor);
       since = Number.isNaN(ms) ? null : new Date(ms - PULL_OVERLAP_MS).toISOString();
     }
-    const [list, memo] = await Promise.all([
+    const [list, tabs] = await Promise.all([
       this.run((s) => this.api.fetchList(this.householdId, since, s)),
-      this.run((s) => this.api.fetchMemo(this.householdId, s)),
+      this.run((s) => this.api.fetchTabs(this.householdId, since, s)),
     ]);
     if (this.stopped) return;
-    if (!list.ok || !memo.ok) {
+    if (!list.ok || !tabs.ok) {
       if (this.load !== "ready") {
         this.load = "error";
         this.emit();
       }
       return;
     }
-    const changed = this.newer(list.value);
+    const changed = this.newer(list.value, this.copy);
     for (const r of changed) this.copy.set(r.id, r);
-    if (memo.value) this.memoCopy = memo.value;
+    const changedTabs = this.newer(tabs.value, this.tabCopy);
+    for (const t of changedTabs) this.tabCopy.set(t.id, t);
     let cursor = this.cursor;
-    for (const t of [...list.value.map((r) => r.updatedAt), ...(memo.value ? [memo.value.updatedAt] : [])]) {
+    for (const { updatedAt: t } of [...list.value, ...tabs.value]) {
       if (cursor === null || cmpTs(t, cursor) > 0) cursor = t;
     }
     this.cursor = cursor;
     this.load = "ready";
-    this.persist({ list: changed, memo: memo.value ?? undefined, cursor });
+    this.persist({ list: changed, tabs: changedTabs, cursor });
     this.emit();
   }
 
-  /** Realtime の知らせ(決まり 7)。メモは、送っていない set_memo がある間は画面の本文が変わらない(view が行列を当てるので自然にそうなる) */
+  /** Realtime の知らせ(決まり 7)。送っていない変更がある間は、画面の値は変わらない(view が行列を当てるので自然にそうなる) */
   private applyChange(change: ShoppingChange): void {
     if (this.stopped) return;
     if (change.table === "shopping_list") {
-      const rows = this.newer([change.row]);
+      const rows = this.newer([change.row], this.copy);
       for (const r of rows) this.copy.set(r.id, r);
       this.persist({ list: rows });
     } else {
-      if (!this.memoCopy || cmpTs(change.row.updatedAt, this.memoCopy.updatedAt) >= 0) {
-        this.memoCopy = change.row;
-        this.persist({ memo: change.row });
-      }
+      const tabs = this.newer([change.row], this.tabCopy);
+      for (const t of tabs) this.tabCopy.set(t.id, t);
+      this.persist({ tabs });
     }
     this.emit();
   }
 
   // ---- 書き込みの入口(決まり 1) ----
   private enqueue(op: NewOutboxOp): void {
-    if (op.kind === "set_memo") this.memoTouched = true;
+    if (op.kind === "set_memo") {
+      this.memoTouched.add(op.tabId);
+      this.memoDrafts.delete(op.tabId);
+    }
     const plan = coalesce(this.outbox, op, this.lockedSeq);
     const add: OutboxOp[] = plan.add ? [{ ...plan.add, seq: this.nextSeq++ } as OutboxOp] : [];
     const removed = new Set(plan.remove);
@@ -473,42 +503,128 @@ export class ShoppingStore implements ShoppingHooks {
   }
 
   // ---- 画面からの操作。すべて enqueue を通る。オフラインでも動く ----
-  toggle(id: string): void {
+  /** 行の列を、その値にする。行がもう無ければ何もしない */
+  private patch(id: string, patch: EntryPatch): void {
     const e = this.entryOf(id);
-    if (!e) return;
-    this.enqueue({ kind: "patch_entry", id, patch: { isChecked: !e.isChecked }, at: this.at(), name: e.name });
+    if (e) this.enqueue({ kind: "patch_entry", id, patch, at: this.at(), name: e.name });
   }
-  /** 自動の行 → 外した印、手入力の行 → 削除の印。「元に戻す」は印を外すだけ(並びも戻る) */
-  dismiss(id: string): UndoHandle | null {
-    const e = this.entryOf(id);
-    if (!e) return null;
-    const manual = e.source === "manual";
-    const patch: EntryPatch = manual ? { deleted: true } : { isDismissed: true };
-    const inverse: EntryPatch = manual ? { deleted: false } : { isDismissed: false };
-    this.enqueue({ kind: "patch_entry", id, patch, at: this.at(), name: e.name });
+  /** 「元に戻す」(1回だけ動く) */
+  private undoable(label: string, undo: () => void): UndoHandle {
     let undone = false;
     return {
-      label: `${e.name}を外しました`,
+      label,
       undo: () => {
         if (undone) return;
         undone = true;
-        this.enqueue({ kind: "patch_entry", id, patch: inverse, at: this.at(), name: e.name });
+        undo();
       },
     };
   }
-  /** 前後の空白を除く。空なら何もしない。画面に出ている行に同じ名前があれば足さない(45 の決定 4 A) */
+  toggle(id: string): void {
+    const e = this.entryOf(id);
+    if (e) this.patch(id, { isChecked: !e.isChecked });
+  }
+  setQuantity(id: string, quantity: number): void {
+    this.patch(id, { quantity: Math.min(MAX_QUANTITY, Math.max(1, Math.round(quantity))) });
+  }
+  /** 開いているタブの toIndex 番目に置く */
+  move(id: string, toIndex: number): void {
+    for (const m of planMove(this.open().entries, id, toIndex)) this.patch(m.id, { sortOrder: m.sortOrder });
+  }
+  /** 行を消す(削除の印)。「元に戻す」は印を外すだけ(並び・個数・チェックも戻る) */
+  remove(id: string): UndoHandle | null {
+    const e = this.entryOf(id);
+    if (!e) return null;
+    this.patch(id, { deleted: true });
+    return this.undoable(`${e.name}を消しました`, () => this.patch(id, { deleted: false }));
+  }
+  /** 買ったもの(開いているタブのチェックした行)をまとめて消す(SL-17) */
+  removeChecked(): UndoHandle | null {
+    const ids = checkedEntries(this.open().entries).map((e) => e.id);
+    if (ids.length === 0) return null;
+    for (const id of ids) this.patch(id, { deleted: true });
+    return this.undoable(`買ったもの${ids.length}件を消しました`, () => ids.forEach((id) => this.patch(id, { deleted: false })));
+  }
+  /** 開いているタブの一番下に足す */
+  private insert(rows: Array<{ name: string; itemId: string | null; source: ShoppingSource }>): string[] {
+    const { active, entries } = this.open();
+    if (!active) return [];
+    const last = entries.at(-1)?.sortOrder ?? 0;
+    return rows.map((r, i) => {
+      const id = this.newId();
+      this.enqueue({ kind: "insert_entry", id, tabId: active.id, ...r, sortOrder: last + i + 1, at: this.at() });
+      return id;
+    });
+  }
+  /** 前後の空白を除く。空なら何もしない。開いているタブに同じ名前があれば足さない(stock-shopping 45 の決定 4 A) */
   addManual(raw: string): AddResult {
     const name = raw.trim();
     if (name === "" || name.length > 100) return { ok: false, reason: "empty", name };
-    if (hasVisibleName(this.view().list, name)) return { ok: false, reason: "duplicate", name };
-    this.enqueue({ kind: "insert_manual", id: this.newId(), name, at: this.at() });
+    if (this.open().entries.some((e) => e.name === name)) return { ok: false, reason: "duplicate", name };
+    this.insert([{ name, itemId: null, source: "manual" }]);
     return { ok: true };
   }
+  /** いつもの・減ったものを、開いているタブに足す(OD-stock-lists-02 A) */
+  addAuto(): UndoHandle | null {
+    const items = autoItems(this.candidates, this.open().entries);
+    if (items.length === 0) return null;
+    const ids = this.insert(items.map((i) => ({ name: i.name, itemId: i.id, source: i.autoSource })));
+    return this.undoable(`${ids.length}件を追加しました`, () => ids.forEach((id) => this.patch(id, { deleted: true })));
+  }
+  /** 開いているタブのメモ */
   setMemo(body: string): void {
-    this.enqueue({ kind: "set_memo", body: body.slice(0, 10_000), at: this.at() });
+    const tabId = this.open().active?.id;
+    if (tabId) this.enqueue({ kind: "set_memo", tabId, body: body.slice(0, 10_000), at: this.at() });
+  }
+
+  // ---- タブ ----
+  selectTab(id: string): void {
+    this.savedTabId = id;
+    this.persist({ activeTabId: id });
+    this.emit();
+  }
+  /** 足して開く */
+  addTab(raw: string): TabResult {
+    const name = raw.trim();
+    if (name === "" || name.length > MAX_TAB_NAME) return { ok: false, reason: "empty" };
+    if (this.open().tabs.length >= MAX_TABS) return { ok: false, reason: "limit" };
+    this.insertTab(name);
+    return { ok: true };
+  }
+  private insertTab(name: string): string {
+    const id = this.newId();
+    this.enqueue({ kind: "insert_tab", id, name, at: this.at() });
+    this.selectTab(id);
+    return id;
+  }
+  private patchTab(id: string, patch: { name?: string; deleted?: boolean }): void {
+    const t = this.view().tabs.find((x) => x.id === id);
+    if (t) this.enqueue({ kind: "patch_tab", id, patch, at: this.at(), name: t.name });
+  }
+  renameTab(id: string, raw: string): TabResult {
+    const name = raw.trim();
+    if (name === "" || name.length > MAX_TAB_NAME) return { ok: false, reason: "empty" };
+    this.patchTab(id, { name });
+    return { ok: true };
+  }
+  /** タブを消して、左隣を開く。最後の1つなら、先に空の「買い物リスト」を足す(OD-stock-lists-06 A)。行には触れない(元に戻すと行ごと戻る) */
+  removeTab(id: string): UndoHandle | null {
+    const { tabs } = this.open();
+    const index = tabs.findIndex((t) => t.id === id);
+    if (index < 0) return null;
+    const spare = tabs.length === 1 ? this.insertTab(DEFAULT_TAB_NAME) : null;
+    if (!spare) this.selectTab(tabs[index === 0 ? 1 : index - 1].id);
+    this.patchTab(id, { deleted: true });
+    return this.undoable(`「${tabs[index].name}」を消しました`, () => {
+      this.patchTab(id, { deleted: false });
+      const v = this.view();
+      const unused = spare !== null && !v.list.some((e) => e.tabId === spare && e.deletedAt === null) && !v.tabs.find((t) => t.id === spare)?.memo;
+      if (unused) this.patchTab(spare, { deleted: true });
+      this.selectTab(id);
+    });
   }
   setCandidates(items: ItemName[]): void {
-    const same = items.length === this.candidates.length && items.every((x, i) => x.id === this.candidates[i].id && x.name === this.candidates[i].name);
+    const same = items.length === this.candidates.length && items.every((x, i) => x.id === this.candidates[i].id && x.name === this.candidates[i].name && x.autoSource === this.candidates[i].autoSource);
     if (same) return;
     this.candidates = items;
     this.persist({ candidates: items });
@@ -518,7 +634,7 @@ export class ShoppingStore implements ShoppingHooks {
   // ---- 在庫登録(オンラインだけ。決まり 9・10) ----
   /**
    * (a) 行列を全部送る (b) 取り込む (c) カードごとに register、成功したカードの行はそのつど消す
-   * (d) 最後に残量の行と外した行を消す (e) 取り込む。途中で失敗したら止める(登録済みのカードの行は消えているので、もう一度確定しても二重に入らない)。
+   * (d) 最後に残量の行を消す (e) 取り込む。途中で失敗したら止める(登録済みのカードの行は消えているので、もう一度確定しても二重に入らない)。
    */
   async checkIn(args: {
     submissions: CheckInSubmission[];
@@ -535,12 +651,12 @@ export class ShoppingStore implements ShoppingHooks {
         await this.syncIfOnline();
         return { ok: false, reason: typeof r.reason === "string" ? r.reason : "validation", failedEntryId: sub.entryId, done };
       }
-      const fin = await this.run((s) => this.api.finishCheckIn(this.householdId, [sub.entryId], false, s));
+      const fin = await this.run((s) => this.api.finishCheckIn([sub.entryId], s));
       if (!fin.ok) return { ok: false, reason: fin.reason, failedEntryId: sub.entryId, done };
       this.markDeleted([sub.entryId]);
       done++;
     }
-    const last = await this.run((s) => this.api.finishCheckIn(this.householdId, args.levelEntryIds, true, s));
+    const last = await this.run((s) => this.api.finishCheckIn(args.levelEntryIds, s));
     if (!last.ok) return { ok: false, reason: last.reason, failedEntryId: null, done };
     this.markDeleted(args.levelEntryIds);
     await this.syncIfOnline();

@@ -1,7 +1,7 @@
 import { expect, test, type Page, type TestInfo } from "@playwright/test";
 import { findBottomOverlap, findHorizontalOverflow, findSmallTapTargets } from "./checks";
 import { loginWith } from "./auth-helpers";
-import { FIXED_NOW, SEED_ITEMS, resetShopping, resetStock, seedStock, seedSupplies, setRegular, shotPath, stockHousehold, stockWho } from "./stock-helpers";
+import { FIXED_NOW, SEED_ITEMS, resetShopping, resetStock, seedShopping, seedStock, seedSupplies, shotPath, stockHousehold, stockWho } from "./stock-helpers";
 
 // stock-layout: 左右の余白(OD-stock-layout-01)、下のタブと画面の角(02)、買い物リストの入力欄(03)、揃ってから出す(04)。
 // WebKit のエミュレーションは安全域とキーボードを再現しないので、CSS 変数と visualViewport の値を差し替えて「配線」を確かめる。実機は人間の事後確認。
@@ -18,7 +18,7 @@ test.beforeEach(async ({ page }, info) => {
   resetShopping(h);
   seedStock(h);
   seedSupplies(h);
-  setRegular(h, SEED_ITEMS.map((i) => i.name)); // 買い物リストを、画面より長くする
+  seedShopping(h, SEED_ITEMS.map((i) => i.name)); // 買い物リストを、画面より長くする
   await page.clock.setFixedTime(FIXED_NOW);
   await loginWith(page, stockWho(info, 1, SUITE));
 });
@@ -72,7 +72,7 @@ test("タブ: 下の安全域が 0 でも、文字が画面の角の丸み(半�
   expect(await findBottomOverlap(page)).toBeNull();
 });
 
-test("入力欄: スマホは見出しの下。スクロールしても上に残り、候補は一覧を動かさずに重なる", async ({ page }, info) => {
+test("入力欄: スマホは見出しとタブの下。スクロールしても上に残り、候補は一覧を動かさずに重なる", async ({ page }, info) => {
   test.skip(!isPhone(info), "iPad はカードの一番上のまま");
   await open(page, "stock/shopping-list/", "買い物リスト");
   await style(page, ":root { --safe-top: 47px !important; }");
@@ -80,7 +80,7 @@ test("入力欄: スマホは見出しの下。スクロールしても上に残
   const y = async (l: ReturnType<Page["locator"]>) => (await l.boundingBox())!.y;
   const h1 = page.locator("h1");
   expect(await y(input)).toBeGreaterThan(await y(h1));
-  expect((await y(input)) - (await y(h1))).toBeLessThan(80);
+  expect((await y(input)) - (await y(h1))).toBeLessThan(140);
   await page.screenshot({ path: shotPath(info, "ly-input-idle") });
 
   const memo = page.getByRole("link", { name: /買い物メモ/ });

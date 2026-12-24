@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import path from "node:path";
 
 // ローカルの Supabase に SQL を流す小さな部品(E2E の準備と後片付け用)。ローカル(--local)以外には流さない。
@@ -9,27 +10,22 @@ export function cli(args: string[]) {
   return execFileSync(supabaseBin, args, { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
 }
 
-// 3つの画面サイズが並んで流れると、CLI の同時の呼び出しが衝突することがある。短い間をあけて数回だけやり直す
-function cliWithRetry(args: string[]) {
-  let last: unknown;
-  for (let attempt = 0; attempt < 5; attempt++) {
-    try {
-      return cli(args);
-    } catch (e) {
-      last = e;
-      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 300 + Math.floor(Math.random() * 700));
-    }
-  }
-  throw last;
-}
-
 export function parseJson(text: string) {
   return JSON.parse(text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1));
 }
 
-/** 1文だけ流せる(複数の文は with … で1つにする)。 */
+const DB_CONTAINER = `supabase_db_${/^project_id\s*=\s*"([^"]+)"/m.exec(readFileSync(path.join(root, "supabase", "config.toml"), "utf8"))![1]}`;
+
+/**
+ * 1文を流す。ローカルの DB のコンテナの psql を直接呼ぶ(supabase の CLI は起動に1回 1.5 秒かかり、1つのテストで何度も呼ぶと遅い。psql は 0.1 秒)。
+ * 行を返すのは select だけ(JSON で受ける)。
+ */
 export function sql(query: string): Record<string, unknown>[] {
-  const text = cliWithRetry(["db", "query", "--local", query]);
-  // 行を返さない文(delete、insert)は、JSON ではなく件数の文字列が返る
-  return text.includes("{") ? (parseJson(text).rows ?? []) : [];
+  const isSelect = /^\s*select\b/i.test(query);
+  const text = isSelect ? `select coalesce(json_agg(t), '[]') from (${query}) as t` : query;
+  const out = execFileSync("docker", ["exec", "-i", DB_CONTAINER, "psql", "-U", "postgres", "-d", "postgres", "-v", "ON_ERROR_STOP=1", "-qAt", "-f", "-"], {
+    encoding: "utf8",
+    input: text,
+  });
+  return isSelect ? JSON.parse(out) : [];
 }
