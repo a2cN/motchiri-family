@@ -20,7 +20,7 @@ import { useShopping } from "./shopping-provider";
 import { useAfterDelay } from "./stock-provider";
 
 // 買い物リストの画面(docs/design/stock/ の mock-shopping-list*.png と docs/design/stock-shopping/)。
-// スマホ・iPad 縦: メモの入口 + リスト + 下の入力の帯。iPad 以上: リストの上に入力、右にメモ。行全体でチェック、右端の「外す」。
+// スマホ: 見出しの下に入力(スクロールしても上に残る。OD-stock-layout-03 A)+ メモの入口 + リスト。iPad 以上: リストの上に入力、右にメモ。行全体でチェック、右端の「外す」。
 
 const SOURCE_BADGE: Record<ShoppingSource, { label: string; variant: "secondary" | "warn" | "alert" | "muted" }> = {
   regular: { label: "いつもの", variant: "secondary" },
@@ -31,9 +31,9 @@ const SOURCE_BADGE: Record<ShoppingSource, { label: string; variant: "secondary"
 };
 const TITLE = "買い物リスト";
 
-/** 見えている方の入力欄にフォーカスを戻す(スマホは下の帯、iPad 以上はリストの上) */
+/** 見えている方の入力欄にフォーカスを戻す(スマホは見出しの下、iPad 以上はリストの上) */
 function focusVisibleInput() {
-  const el = ["shopping-add-bar", "shopping-add-row"].map((id) => document.getElementById(id)).find((e) => e && e.getClientRects().length > 0);
+  const el = ["shopping-add-top", "shopping-add-row"].map((id) => document.getElementById(id)).find((e) => e && e.getClientRects().length > 0);
   el?.focus();
 }
 
@@ -58,7 +58,7 @@ function Row({ entry, onToggle, onRemove }: { entry: ShoppingListEntry; onToggle
 function AddForm({
   variant, name, setName, onAdd, candidates,
 }: {
-  variant: "bar" | "row";
+  variant: "top" | "row";
   name: string;
   setName: (v: string) => void;
   onAdd: (v: string) => void;
@@ -66,7 +66,7 @@ function AddForm({
 }) {
   const id = `shopping-add-${variant}`;
   return (
-    <div className={variant === "row" ? "hidden border-b border-border pb-3 md:block" : "md:hidden"}>
+    <div className={variant === "row" ? "hidden border-b border-border pb-3 md:block" : "sticky top-visible z-10 -mx-6 mt-2 bg-background px-6 pt-2 pb-3 md:hidden"}>
       <form
         onSubmit={(e) => {
           e.preventDefault();
@@ -78,7 +78,7 @@ function AddForm({
           品物名
         </Label>
         <Input id={id} value={name} maxLength={100} onChange={(e) => setName(e.target.value)} autoComplete="off" enterKeyHint="done" />
-        {/* ボタンを押しても入力欄のフォーカスを外さない(外れると下のタブが戻って帯がずれ、押した指がボタンから外れる。続けて入力もできる) */}
+        {/* ボタンを押しても入力欄のフォーカスを外さない(続けて入力できる) */}
         <Button type="submit" className="w-24" onMouseDown={(e) => e.preventDefault()}>
           追加
         </Button>
@@ -87,7 +87,7 @@ function AddForm({
         {candidates.length > 0 ? `候補 ${candidates.length}件` : ""}
       </p>
       {candidates.length > 0 && (
-        <div className={cn("card-border overflow-hidden rounded-lg bg-card", variant === "bar" ? "absolute inset-x-4 bottom-full mb-2" : "mt-2")} aria-label="品物名の候補" role="group">
+        <div className={cn("card-border overflow-hidden rounded-lg bg-card", variant === "top" ? "absolute inset-x-6 top-full" : "mt-2")} aria-label="品物名の候補" role="group">
           <ul>
             {candidates.map((m) => (
               <li key={m.id} className="border-t border-border first:border-t-0">
@@ -113,7 +113,6 @@ export function ShoppingListView() {
   const { load, connection, hasLocalCopy, localLoaded, entries, memo, memoSave, memoWaiting, candidates, pendingCount } = snapshot;
   const offline = connection === "offline";
   const [name, setName] = useState("");
-  const showLoadingText = useAfterDelay(load === "loading", 1000);
   // 打っている間の待ち(memoWaiting)は「送れない」ではないので数えない(評価役 F2。iPad は横の欄でメモを打つ)
   const stuck = useAfterDelay(pendingCount > 0 && connection === "online" && !memoWaiting, 1000);
 
@@ -128,7 +127,7 @@ export function ShoppingListView() {
       </Frame>
     );
   }
-  const state = loadStateBody({ load, offline: false, showLoadingText, noun: TITLE, onRetry: () => store.reload(), className: "mt-4 md:w-[calc(50%-0.5rem)]" });
+  const state = loadStateBody({ load, offline: false, noun: TITLE, onRetry: () => store.reload(), className: "mt-4 md:w-[calc(50%-0.5rem)]" });
   if (state !== null) return <Frame {...frame}>{state}</Frame>;
 
   const body = memo?.body ?? "";
@@ -153,14 +152,15 @@ export function ShoppingListView() {
   const checkedCount = checkedEntries(entries).length;
 
   return (
-    <Frame {...frame} keepBarWhileTyping bar={<AddForm variant="bar" name={name} setName={setName} onAdd={add} candidates={matches} />}>
+    <Frame {...frame}>
+      <AddForm variant="top" name={name} setName={setName} onAdd={add} candidates={matches} />
       {offline && (
         <OfflineNote className="mt-4" pending={pendingCount}>
           {OFFLINE_BODY}
         </OfflineNote>
       )}
       {!offline && stuck && <PendingLine className="mt-4" count={pendingCount} />}
-      <div className="mt-4 md:grid md:grid-cols-[1fr_17.5rem] md:gap-4 lg:grid-cols-[1fr_20rem]">
+      <div className="mt-1 md:mt-4 md:grid md:grid-cols-[1fr_17.5rem] md:gap-4 lg:grid-cols-[1fr_20rem]">
         <div>
           <MemoEntryLink href={shoppingMemoHref()} title="買い物メモ" body={body} emptyText="まだ何も書いていません" className="mb-4 md:hidden" />
           {entries.length === 0 && (

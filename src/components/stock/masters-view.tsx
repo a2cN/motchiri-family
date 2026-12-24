@@ -14,7 +14,7 @@ import type { Genre, Location, MasterKind, StockData, Unit } from "@/modules/sto
 import { MSG_OFFLINE, OfflineCard, loadStateBody, notify } from "./bits";
 import { Card } from "./card";
 import { Frame } from "./frame";
-import { useAfterDelay, useStock, failureMessage } from "./stock-provider";
+import { useStock, failureMessage } from "./stock-provider";
 
 // マスタ(docs/design/stock/ の「マスタ」+ docs/design/stock-master/ の状態)。ジャンル・場所・単位の追加・名前の変更・使っていない値の削除。
 type Editing = { kind: MasterKind; id: string } | null;
@@ -36,11 +36,10 @@ export function MastersView() {
   const frame = { back: "list", backHref: stockHref(from), active: "masters", title: "マスタ" } as const;
   const offline = connection === "offline";
   const [editing, setEditing] = useState<Editing>(null);
-  const showLoadingText = useAfterDelay(load === "loading", 1000);
   const guard: Guard = (fn) => () => (offline ? notify(MSG_OFFLINE) : fn());
 
   const stateBody = loadStateBody({
-    load, offline, showLoadingText, noun: "マスタ", onRetry: () => store.reload(), className: "mt-4 md:w-[calc(50%-0.5rem)]",
+    load, offline, noun: "マスタ", onRetry: () => store.reload(), className: "mt-4 md:w-[calc(50%-0.5rem)]",
   });
   if (stateBody !== null) return <Frame {...frame}>{stateBody}</Frame>;
 

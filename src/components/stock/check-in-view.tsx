@@ -22,7 +22,7 @@ import { Frame } from "./frame";
 import { useLookup } from "./lookup";
 import { OfflineNote } from "./shopping-bits";
 import { useShopping } from "./shopping-provider";
-import { useAfterDelay, useStock } from "./stock-provider";
+import { useStock } from "./stock-provider";
 
 // 在庫登録(docs/design/stock/ の mock-check-in*.png と docs/design/stock-shopping/)。種別ではなく管理のしかたで分ける。
 // 数で管理の品物(食材も日用品も)はカードで個数を直せる(食材は期限・場所も)。新しい品物は種別・管理のしかた・ジャンル・単位を選ぶ。
@@ -204,7 +204,6 @@ export function CheckInView() {
   const { data, today } = stockSnap;
   const offline = stockSnap.connection === "offline" || shopSnap.connection === "offline";
   const loaded = stockSnap.load === "ready" && shopSnap.load === "ready";
-  const showLoadingText = useAfterDelay(!loaded && !(stockSnap.load === "error" || shopSnap.load === "error"), 1000);
   const [edits, setEdits] = useState<Record<string, Edits>>({});
   const [errors, setErrors] = useState<Record<string, CardErrors>>({});
   const busy = useRef(false);
@@ -224,7 +223,7 @@ export function CheckInView() {
       );
     }
     const body = loadStateBody({
-      load: failed ? "error" : "loading", offline: false, showLoadingText, noun: "在庫と買い物リスト",
+      load: failed ? "error" : "loading", offline: false, noun: "在庫と買い物リスト",
       onRetry: () => { stock.reload(); shop.reload(); }, className: "mt-4 md:w-[calc(50%-0.5rem)]",
     });
     return <Frame {...frame}>{body}</Frame>;

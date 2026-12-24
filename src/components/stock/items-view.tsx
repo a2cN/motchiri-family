@@ -13,7 +13,7 @@ import { MSG_OFFLINE, OfflineCard, StateCard, loadStateBody, notify } from "./bi
 import { Card } from "./card";
 import { Frame } from "./frame";
 import { useLookup } from "./lookup";
-import { useAfterDelay, useStock } from "./stock-provider";
+import { useStock } from "./stock-provider";
 
 // 品物の一覧(docs/design/stock/ の「品物の一覧」+ docs/design/stock-supply/: 「食材 / 日用品」の切り替えと右の件数、補充の目安なし)。
 // 来た元(from)と見ている種別(kind)は URL のクエリで持つ(30 S-10)。切り替えは履歴を増やさない。
@@ -30,10 +30,9 @@ export function ItemsView() {
       : groupSupplyItemsByGenre(data).map((g) => ({ key: g.genre ?? "", label: g.genre ?? "ジャンルなし", items: g.items }));
   const total = groups.reduce((a, g) => a + g.items.length, 0);
   const frame = { back: "list", backHref: stockHref(from), active: "items", title: "品物の一覧" } as const;
-  const showLoadingText = useAfterDelay(load === "loading", 1000);
   const guard = (fn: () => void) => () => (offline ? notify(MSG_OFFLINE) : fn());
 
-  const stateBody = loadStateBody({ load, offline, showLoadingText, noun: "品物", onRetry: () => store.reload(), className: "mt-4 md:w-[calc(50%-0.5rem)]" });
+  const stateBody = loadStateBody({ load, offline, noun: "品物", onRetry: () => store.reload(), className: "mt-4 md:w-[calc(50%-0.5rem)]" });
   if (stateBody !== null) return <Frame {...frame}>{stateBody}</Frame>;
 
   const remove = (itemId: string) => {

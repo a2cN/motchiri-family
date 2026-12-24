@@ -9,6 +9,10 @@
   color-scheme: light;
   /* 上側の安全域(状態バー・切り欠きの下)。E2E が値を差し替えて配線を確かめる(e2e/safe-area.spec.ts) */
   --safe-top: env(safe-area-inset-top, 0px);
+  /* 下側の安全域(ホームバー)。E2E が値を差し替える(e2e/stock-layout.spec.ts) */
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  /* キーボードが出て見える範囲がずれた量(文字を打つ間だけ。frame.tsx の useTyping が入れる) */
+  --keyboard-pan: 0px;
 }
 
 @layer base {
@@ -36,5 +40,19 @@
 
 /* 本文の領域の下の余白: 24px + ホームバーの安全領域 */
 @utility pb-safe {
-  padding-bottom: calc(1.5rem + env(safe-area-inset-bottom));
+  padding-bottom: calc(1.5rem + var(--safe-bottom));
+}
+
+/* 下のタブの下の余白: スマホは安全域が 0 でも最低 12px(画面の角の丸みに文字がかからない。OD-stock-layout-02 A) */
+@utility pb-tabs {
+  padding-bottom: max(var(--safe-bottom), 0.75rem);
+
+  @media (width >= 48rem) {
+    padding-bottom: var(--safe-bottom);
+  }
+}
+
+/* 上に残る帯(買い物リストの入力欄)の位置: 状態バーの下。キーボードで見える範囲がずれた分だけ下げる(OD-stock-layout-03 A) */
+@utility top-visible {
+  top: calc(var(--safe-top) + var(--keyboard-pan));
 }

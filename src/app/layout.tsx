@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { Zen_Maru_Gothic } from "next/font/google";
 import { ServiceWorker } from "@/components/pwa/service-worker";
 import { AuthGate } from "@/components/auth/auth-gate";
+import { StockProvider } from "@/components/stock/stock-provider";
 import { startupImages } from "@/pwa/startup-images";
 import "./globals.css";
 
@@ -42,7 +43,10 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         {/* 状態バーの裏の帯。スクロールした本文が状態バーの文字の下を通らない。z-40: 本文・サイドバー・下の帯(z なし)より上、sonner(z-index 999999999)より下 */}
         <div aria-hidden="true" data-safe-top-strip="" className="pointer-events-none fixed inset-x-0 top-0 z-40 h-(--safe-top) bg-background" />
         <ServiceWorker />
-        <AuthGate>{children}</AuthGate>
+        {/* 倉庫の store と通知。倉庫の画面と、トップから入るときの待ちだけで働く */}
+        <AuthGate>
+          <StockProvider>{children}</StockProvider>
+        </AuthGate>
       </body>
     </html>
   );

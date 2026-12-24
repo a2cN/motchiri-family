@@ -61,6 +61,8 @@ export default async function globalSetup() {
     stockEmails[`FB_${project}`] = `e2e-fb-${project}@example.com`;
     // stock-feedback part 1(安全域): 世帯は SA-<project>(1人)。stock-screens.spec.ts の shots と同時に触らないため
     stockEmails[`SA_${project}`] = `e2e-sa-${project}@example.com`;
+    // stock-layout(余白・タブ・入力欄・待ち方): 世帯は LY-<project>(1人)
+    stockEmails[`LY_${project}`] = `e2e-ly-${project}@example.com`;
   }
 
   const ids: Record<string, string> = {};
@@ -138,6 +140,10 @@ export default async function globalSetup() {
     sql(`insert into public.member (user_id, household_id) values ('${ids[`SA_${project}`]}', '${safe}')`);
     process.env[`E2E_STOCK_${project}_SAFE_HOUSEHOLD_ID`] = safe;
     process.env[`E2E_STOCK_${project}_SA_EMAIL`] = stockEmails[`SA_${project}`];
+    const layout = String(sql("insert into public.household default values returning id")[0].id);
+    sql(`insert into public.member (user_id, household_id) values ('${ids[`LY_${project}`]}', '${layout}')`);
+    process.env[`E2E_STOCK_${project}_LAYOUT_HOUSEHOLD_ID`] = layout;
+    process.env[`E2E_STOCK_${project}_LY_EMAIL`] = stockEmails[`LY_${project}`];
   }
 
   process.env.E2E_SUPABASE_URL = apiUrl;

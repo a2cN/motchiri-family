@@ -12,13 +12,13 @@ import { cn } from "cn";
 // 幅の区切り: 768px 未満 = スマホ、768〜1023px = iPad 縦(md)、1024px 以上 = iPad 横(lg)。本文は最大 792px。
 // タブとサイドバーの項目は STOCK_SECTIONS(sections.ts)の設定 1 つから描く(30 S-09)。
 
-const FRAME = "mx-auto flex h-14 w-full items-center px-4 md:px-6";
+const FRAME = "mx-auto flex h-14 w-full items-center px-6 md:px-8";
 
 export function StockToaster() {
   return (
     <Toaster
-      offset={{ bottom: "var(--toast-bottom, calc(24px + env(safe-area-inset-bottom)))" }}
-      mobileOffset={{ bottom: "var(--toast-bottom, calc(24px + env(safe-area-inset-bottom)))", left: 16, right: 16 }}
+      offset={{ bottom: "var(--toast-bottom, calc(24px + var(--safe-bottom)))" }}
+      mobileOffset={{ bottom: "var(--toast-bottom, calc(24px + var(--safe-bottom)))", left: 24, right: 24 }}
       style={{ "--width": "480px" } as React.CSSProperties}
     />
   );
@@ -30,16 +30,41 @@ function useTyping(): boolean {
   useEffect(() => {
     const isTextEntry = (el: Element | null) =>
       !!el && el.matches('input:not([type="date"]):not([type="checkbox"]):not([type="radio"]):not([type="button"]), textarea, [inputmode]');
-    const update = () => setTyping(isTextEntry(document.activeElement));
-    update();
+    // 欄の外を押すと、押した瞬間にフォーカスが外れる。そこでタブを戻すと、押した行にかぶさって空振りするので、指を離す(click のあと)まで待つ
+    let pressing = false;
+    const update = () => {
+      const next = isTextEntry(document.activeElement);
+      if (next || !pressing) setTyping(next);
+    };
     const later = () => setTimeout(update, 0);
-    document.addEventListener("focusin", update);
-    document.addEventListener("focusout", later);
+    update();
+    const press = () => (pressing = true);
+    const release = () => {
+      pressing = false;
+      later();
+    };
+    const events = [["focusin", update], ["focusout", later], ["pointerdown", press], ["pointerup", release], ["pointercancel", release]] as const;
+    for (const [type, fn] of events) document.addEventListener(type, fn, true);
     return () => {
-      document.removeEventListener("focusin", update);
-      document.removeEventListener("focusout", later);
+      for (const [type, fn] of events) document.removeEventListener(type, fn, true);
     };
   }, []);
+  // iOS はキーボードを出すと、見える範囲(visualViewport)だけを動かすことがある。上に残る帯が外へ出ないよう、打つ間だけずれを CSS 変数に入れる。
+  // 閉じたあとに offsetTop が 0 に戻らない iOS の不具合があるので、フォーカスが外れたら必ず消す
+  useEffect(() => {
+    const vv = window.visualViewport;
+    if (!typing || !vv) return;
+    const root = document.documentElement;
+    const update = () => root.style.setProperty("--keyboard-pan", `${Math.max(0, vv.offsetTop)}px`);
+    update();
+    vv.addEventListener("resize", update);
+    vv.addEventListener("scroll", update);
+    return () => {
+      vv.removeEventListener("resize", update);
+      vv.removeEventListener("scroll", update);
+      root.style.removeProperty("--keyboard-pan");
+    };
+  }, [typing]);
   return typing;
 }
 
@@ -47,8 +72,8 @@ export type Active = StockSectionKey | null;
 
 function Tabs({ active }: { active: Active }) {
   return (
-    <nav aria-label="倉庫の画面" className="border-t border-border bg-card lg:hidden" style={{ paddingBottom: "env(safe-area-inset-bottom)" }}>
-      <ul className="mx-auto flex max-w-[35rem]">
+    <nav aria-label="倉庫の画面" className="border-t border-border bg-card pb-tabs lg:hidden">
+      <ul className="mx-auto flex max-w-[35rem] px-6 md:px-0">
         {STOCK_SECTIONS.filter((x) => x.tab).map(({ key, href, label, icon: Icon }) => {
           const current = active === key;
           return (
@@ -116,7 +141,7 @@ function BottomStack({ children }: { children: React.ReactNode }) {
     const update = () => {
       const h = el.offsetHeight;
       root.style.setProperty("--bottom-stack-h", `${h}px`);
-      root.style.setProperty("--toast-bottom", h > 0 ? `${h + 8}px` : "calc(24px + env(safe-area-inset-bottom))");
+      root.style.setProperty("--toast-bottom", h > 0 ? `${h + 8}px` : "calc(24px + var(--safe-bottom))");
     };
     update();
     const observer = new ResizeObserver(update);
@@ -144,7 +169,6 @@ export function Frame({
   headerRight,
   bar,
   barAllSizes = false,
-  keepBarWhileTyping = false,
   widthClass = "max-w-[792px]",
   children,
 }: {
@@ -162,15 +186,12 @@ export function Frame({
   headerRight?: React.ReactNode;
   bar?: React.ReactNode;
   barAllSizes?: boolean;
-  /** 文字を打つ間、下のタブだけ隠して帯は残す(買い物リストの入力の帯。docs/design/stock-shopping/ 決定 4 A) */
-  keepBarWhileTyping?: boolean;
   widthClass?: string;
   children: React.ReactNode;
 }) {
   const typing = useTyping();
   const tabs = level === "top";
-  const showStack = (bar || tabs) && (!typing || (keepBarWhileTyping && !!bar));
-  const showTabs = tabs && !typing;
+  const showStack = (bar || tabs) && !typing;
   return (
     <div className="flex min-h-dvh flex-1 flex-col lg:pl-60">
       <Sidebar active={active} />
@@ -178,7 +199,7 @@ export function Frame({
         <div className={cn(FRAME, "max-w-[792px] justify-between")}>
           <Link
             href={backHref ?? (back === "top" ? "/" : "/stock/")}
-            className="inline-flex min-h-11 min-w-11 items-center text-lg text-foreground no-underline"
+            className="inline-flex min-h-11 min-w-11 items-center text-lg font-strong text-foreground no-underline"
           >
             <span aria-hidden="true">‹ </span>
             {back === "top" ? "トップ" : "もどる"}
@@ -195,7 +216,7 @@ export function Frame({
           )}
         </div>
       </header>
-      <main className={cn("mx-auto w-full flex-1 px-4 pt-6 md:px-6", widthClass)} style={{ paddingBottom: "calc(var(--bottom-stack-h, 0px) + 24px + env(safe-area-inset-bottom))" }}>
+      <main className={cn("mx-auto w-full flex-1 px-6 pt-6 md:px-8", widthClass)} style={{ paddingBottom: "calc(var(--bottom-stack-h, 0px) + 24px + var(--safe-bottom))" }}>
         <div className="flex items-center justify-between gap-3">
           <h1 className="text-2xl font-heading">{title}</h1>
           {headerRight}
@@ -206,13 +227,13 @@ export function Frame({
         <BottomStack>
           {bar && (
             <div
-              className={cn("relative border-t border-border bg-card px-4 pt-3", !barAllSizes && "md:hidden")}
-              style={{ paddingBottom: showTabs ? "0.75rem" : "calc(0.75rem + env(safe-area-inset-bottom))" }}
+              className={cn("relative border-t border-border bg-card px-6 pt-3", !barAllSizes && "md:hidden")}
+              style={{ paddingBottom: tabs ? "0.75rem" : "calc(0.75rem + var(--safe-bottom))" }}
             >
               <div className="mx-auto w-full max-w-[40rem]">{bar}</div>
             </div>
           )}
-          {showTabs && <Tabs active={active} />}
+          {tabs && <Tabs active={active} />}
         </BottomStack>
       )}
     </div>

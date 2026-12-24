@@ -13,10 +13,10 @@ import { LEVEL_SYMBOL, LEVEL_VARIANT, NEXT_LEVEL } from "@/modules/stock/levels"
 import { formatQuantity } from "@/modules/stock/quantity";
 import type { Item, ItemStock } from "@/modules/stock/types";
 import { cn } from "cn";
-import { MSG_OFFLINE, OfflineCard, RetryButton, StateCard, notify } from "./bits";
+import { LoadingSkeleton, MSG_OFFLINE, OfflineCard, RetryButton, StateCard, notify } from "./bits";
 import { Frame } from "./frame";
 import { useLookup } from "./lookup";
-import { useAfterDelay, useStock } from "./stock-provider";
+import { useStock } from "./stock-provider";
 
 // 食材の在庫の一覧(docs/design/stock/ の部分集合 + docs/design/stock-food/ の状態)。
 
@@ -41,7 +41,6 @@ export function StockListView() {
   const lookup = useLookup(data);
   const groups = useMemo(() => groupFoodStock(data, mode), [data, mode]);
   const regulars = useMemo(() => regularRows(data), [data]);
-  const showLoadingText = useAfterDelay(load === "loading", 1000);
 
   const guard = (fn: () => void) => () => (offline ? notify(MSG_OFFLINE) : fn());
   const withUndo = (handle: ReturnType<typeof store.step>) => {
@@ -49,14 +48,12 @@ export function StockListView() {
   };
 
   const frame = { back: "top", level: "top", active: "stock", title: TITLE } as const;
+  // 読み込み中も、帯とヘッダーの形は揃ったあとと同じにする(あとから出ない・動かない。UX-07)
+  const chrome = { headerNav: "stock", headerRight: <NewItemLink className="hidden md:inline-flex" />, bar: <NewItemLink className="w-full" /> } as const;
   if (load === "loading") {
     return (
-      <Frame {...frame}>
-        {showLoadingText && (
-          <StateCard role="status" className="mt-4 md:w-[calc(50%-0.5rem)]">
-            読み込んでいます…
-          </StateCard>
-        )}
+      <Frame {...frame} {...chrome}>
+        <LoadingSkeleton />
       </Frame>
     );
   }
@@ -77,7 +74,7 @@ export function StockListView() {
   }
 
   return (
-    <Frame {...frame} headerNav="stock" headerRight={<NewItemLink className="hidden md:inline-flex" />} bar={<NewItemLink className="w-full" />}>
+    <Frame {...frame} {...chrome}>
       {offline && <OfflineCard className="mt-4" />}
       <div className="mt-4">
         <ToggleGroup

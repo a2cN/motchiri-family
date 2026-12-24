@@ -6,7 +6,7 @@ export function EntryFrame({ children, centered = false }: { children: React.Rea
   return (
     <main
       className={cn(
-        "flex w-full flex-1 flex-col bg-background px-4 pt-safe-top pb-safe text-foreground md:px-6",
+        "flex w-full flex-1 flex-col bg-background px-6 pt-safe-top pb-safe text-foreground md:px-8",
         centered && "justify-center",
       )}
     >

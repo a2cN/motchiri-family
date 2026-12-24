@@ -15,7 +15,6 @@ export function ShoppingMemoView() {
   const { store, snapshot } = useShopping();
   const { load, connection, hasLocalCopy, localLoaded, memo, memoSave, memoWaiting, pendingCount } = snapshot;
   const offline = connection === "offline";
-  const showLoadingText = useAfterDelay(load === "loading", 1000);
   // 電波はあるが1秒を超えて送れない: 「まだ送っていない変更 N件」を自動保存の表示と並べて出す(docs/design/stock-feedback/ の save-b-top-stuck。買い物リストと同じ条件)
   // 打っている間の待ち(memoWaiting。送る前の 0.6 秒の待ち)は「送れない」ではないので数えない: 打ち続けると入力欄が下がって戻るため(評価役 F2)
   const stuck = useAfterDelay(pendingCount > 0 && connection === "online" && !memoWaiting, 1000);
@@ -29,7 +28,7 @@ export function ShoppingMemoView() {
       </Frame>
     );
   }
-  const state = loadStateBody({ load, offline: false, showLoadingText, noun: "買い物メモ", onRetry: () => store.reload(), className: "mt-4" });
+  const state = loadStateBody({ load, offline: false, noun: "買い物メモ", onRetry: () => store.reload(), className: "mt-4" });
   if (state !== null) return <Frame {...frame}>{state}</Frame>;
 
   return (

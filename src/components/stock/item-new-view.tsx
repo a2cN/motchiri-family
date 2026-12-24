@@ -17,13 +17,13 @@ import { kindOfOrigin, parseOriginQuery, stockHref } from "@/modules/stock/route
 import { normalizeFreeText, supplyGenres } from "@/modules/stock/supply";
 import type { Item, ItemKind, StockLevel, Tracking } from "@/modules/stock/types";
 import {
-  Field, GroupField, MSG_OFFLINE, NativeSelect, OfflineCard, QUANTITY_ERROR, QtyField, StateCard, RetryButton, SupplyGenreField, notify,
+  Field, GroupField, LoadingSkeleton, MSG_OFFLINE, NativeSelect, OfflineCard, QUANTITY_ERROR, QtyField, StateCard, RetryButton, SupplyGenreField, notify,
 } from "./bits";
 import { Card } from "./card";
 import { Frame } from "./frame";
 import { useLookup } from "./lookup";
 import { RestockField, defaultRestockForm, restockUiFromForm, toRestockForm, type RestockForm } from "./restock-field";
-import { useAfterDelay, useStock, useStockContext } from "./stock-provider";
+import { useStock, useStockContext } from "./stock-provider";
 
 // 品物の登録(docs/design/stock/ + docs/design/stock-supply/ + docs/design/stock-shopping/: 種別「食材 / 日用品」、補充の目安の欄)。
 
@@ -82,7 +82,6 @@ export function ItemNewView() {
   const { load, connection, data, today } = snapshot;
   const offline = connection === "offline";
   const lookup = useLookup(data);
-  const showLoadingText = useAfterDelay(load === "loading", 1000);
 
   const [form, setForm] = useState<Form>(() => emptyForm(today, kindOfOrigin(from)));
   // 候補の絞り込みに使う値。変換中(IME)は更新せず、確定してから更新する(OD-stock-food-10 A)
@@ -240,11 +239,7 @@ export function ItemNewView() {
     return (
       <Frame {...frame}>
         {load === "loading" ? (
-          showLoadingText && (
-            <StateCard role="status" className="mt-4 md:w-[calc(50%-0.5rem)]">
-              読み込んでいます…
-            </StateCard>
-          )
+          <LoadingSkeleton />
         ) : offline ? (
           <StateCard title="電波がありません" className="mt-4 md:w-[calc(50%-0.5rem)]" action={<RetryButton onClick={() => store.reload()} />}>
             在庫を読み込むには電波が要ります。電波のある所で、もう一度お試しください。

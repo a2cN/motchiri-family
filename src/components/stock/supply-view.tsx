@@ -16,7 +16,7 @@ import { MSG_OFFLINE, OfflineCard, StateCard, loadStateBody, notify } from "./bi
 import { Card } from "./card";
 import { Frame } from "./frame";
 import { useLookup } from "./lookup";
-import { useAfterDelay, useStock } from "./stock-provider";
+import { useStock } from "./stock-provider";
 
 // 日用品の画面(docs/design/stock-supply/README.md、docs/design/stock/ の mock-supply*.png)。
 // h1 の下に検索の欄とジャンルのチップ、その下に 1 枚のカードに行(登録順、ST-D02)。残量の行は 1 タップ、数の行は ± と数。
@@ -39,7 +39,6 @@ export function SupplyView() {
   const lookup = useLookup(data);
   const rows = useMemo(() => supplyRows(data), [data]);
   const genres = useMemo(() => supplyGenres(data), [data]);
-  const showLoadingText = useAfterDelay(load === "loading", 1000);
 
   const [text, setText] = useState("");
   const [query, setQuery] = useState("");
@@ -68,9 +67,11 @@ export function SupplyView() {
 
   const frame = { back: "top", level: "top", active: "supply", title: TITLE } as const;
   const state = loadStateBody({
-    load, offline, showLoadingText, noun: TITLE, onRetry: () => store.reload(), className: "mt-4 md:w-[calc(50%-0.5rem)]",
+    load, offline, noun: TITLE, onRetry: () => store.reload(), className: "mt-4 md:w-[calc(50%-0.5rem)]",
   });
-  if (state !== null) return <Frame {...frame}>{state}</Frame>;
+  // 読み込み中も、帯とヘッダーの形は揃ったあとと同じにする(あとから出ない・動かない。UX-07)
+  const chrome = { headerNav: "supply", headerRight: <NewItemLink className="hidden md:inline-flex" />, bar: <NewItemLink className="w-full" /> } as const;
+  if (state !== null) return <Frame {...frame} {...(load === "loading" ? chrome : {})}>{state}</Frame>;
 
   const q = query.trim();
   const shown = filterSupplyRows(rows, query, activeChip === ALL ? null : activeChip);
@@ -90,7 +91,7 @@ export function SupplyView() {
   };
 
   return (
-    <Frame {...frame} headerNav="supply" headerRight={<NewItemLink className="hidden md:inline-flex" />} bar={<NewItemLink className="w-full" />}>
+    <Frame {...frame} {...chrome}>
       {offline && <OfflineCard subject={TITLE} className="mt-4" />}
       {rows.length === 0 ? (
         <StateCard title="日用品はまだありません" className="mt-4">

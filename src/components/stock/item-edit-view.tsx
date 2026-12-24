@@ -21,7 +21,7 @@ import { Card } from "./card";
 import { Frame } from "./frame";
 import { useLookup } from "./lookup";
 import { RestockField, defaultRestockForm, restockUiFromForm, toRestockForm, type RestockForm } from "./restock-field";
-import { useAfterDelay, useStock } from "./stock-provider";
+import { useStock } from "./stock-provider";
 
 // 品物の編集(docs/design/stock/ の品物の編集 + docs/design/stock-master/ + docs/design/stock-supply/)。カード4つ: 品物 / 管理のしかた / いつもの / 在庫(残量)。
 // 日用品: 品物のカードにジャンル(入力欄 + 候補)と備考、在庫は数だけの 1 ブロック、残量に場所は無い。
@@ -36,11 +36,10 @@ export function ItemEditView() {
   const { store, snapshot } = useStock();
   const { load, connection, data } = snapshot;
   const offline = connection === "offline";
-  const showLoadingText = useAfterDelay(load === "loading", 1000);
   const [leaving, setLeaving] = useState(false);
   const item = id ? data.items.find((i) => i.id === id) : undefined;
 
-  const stateBody = loadStateBody({ load, offline, showLoadingText, noun: "品物と在庫", onRetry: () => store.reload(), className: "mt-4" });
+  const stateBody = loadStateBody({ load, offline, noun: "品物と在庫", onRetry: () => store.reload(), className: "mt-4" });
   let body: React.ReactNode;
   if (stateBody !== null) {
     body = stateBody;

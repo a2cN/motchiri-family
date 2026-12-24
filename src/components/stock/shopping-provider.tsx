@@ -13,21 +13,24 @@ import { notify } from "./bits";
 
 const ShoppingContext = createContext<ShoppingStore | null>(null);
 
+const noStore = () => () => undefined;
+
 /** 拒まれた送信・元に戻せなかった文(docs/design/stock-shopping/ OD-stock-shopping-02 (6) A: 助言なし) */
 export function shoppingFailureMessage(n: ShoppingFailureNotice): string {
   return n.kind === "undo_failed" ? `${n.itemName}を元に戻せませんでした` : `${n.itemName}を保存できませんでした`;
 }
 
-export function ShoppingProvider({ stockStore, children }: { stockStore: StockStore; children: React.ReactNode }) {
+export function ShoppingProvider({ stockStore, children }: { stockStore: StockStore | null; children: React.ReactNode }) {
   const { householdId, userId } = useAuth();
+  const active = stockStore !== null;
   // 端末のデータは Dexie(part 2)。持ち主(世帯・利用者)が違う写しは、使う前に消える(L-19)
   const store = useMemo(
-    () => (householdId ? new ShoppingStore(householdId, { local: new DexieShoppingLocal({ householdId, userId }) }) : null),
-    [householdId, userId],
+    () => (householdId && active ? new ShoppingStore(householdId, { local: new DexieShoppingLocal({ householdId, userId }) }) : null),
+    [householdId, userId, active],
   );
 
   useEffect(() => {
-    if (!store) return;
+    if (!store || !stockStore) return;
     store.start();
     stockStore.setShoppingHooks(store);
     const off = store.onFailure((n) => notify(shoppingFailureMessage(n)));
@@ -48,7 +51,6 @@ export function ShoppingProvider({ stockStore, children }: { stockStore: StockSt
     };
   }, [store, stockStore]);
 
-  if (!store) return <>{children}</>;
   return <ShoppingContext.Provider value={store}>{children}</ShoppingContext.Provider>;
 }
 
@@ -57,4 +59,15 @@ export function useShopping(): { store: ShoppingStore; snapshot: ShoppingSnapsho
   if (!store) throw new Error("useShopping は ShoppingProvider の中でだけ使える");
   const snapshot = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot);
   return { store, snapshot };
+}
+
+/** 入るときの待ちの判定用。電波が無く、端末に写しも無いと分かったら、待たずに「ローカルが空」のカードを出す(error と同じ扱い) */
+export function useShoppingLoad(): ShoppingSnapshot["load"] {
+  const store = useContext(ShoppingContext);
+  const read = () => {
+    const s = store?.getSnapshot();
+    if (!s) return "loading" as const;
+    return s.load === "loading" && s.connection === "offline" && s.localLoaded ? ("error" as const) : s.load;
+  };
+  return useSyncExternalStore(store ? store.subscribe : noStore, read, () => "loading" as const);
 }

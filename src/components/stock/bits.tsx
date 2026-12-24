@@ -209,25 +209,35 @@ export function QtyField({
   );
 }
 
+/**
+ * 1秒を超えて待つときの、場所を取った形(OD-stock-layout-04 A)。1秒までは stock-provider.tsx が前の表示のまま待たせる。
+ * 棒の幅は飾り(実際の件数とは合わない)。
+ */
+export function LoadingSkeleton() {
+  const bar = (width: string) => <span key={width} className={cn("block h-4 rounded-control bg-muted", width)} />;
+  return (
+    <div role="status" data-skeleton="" className="mt-4">
+      <p className="text-base text-muted-foreground">読み込んでいます…</p>
+      <div aria-hidden="true" className="mt-4 grid gap-4 md:grid-cols-2 md:items-start">
+        <div className="card-border grid gap-7 rounded-lg bg-card p-5">{["w-1/3", "w-3/4", "w-3/5", "w-2/3", "w-1/2"].map(bar)}</div>
+        <div className="card-border grid gap-7 rounded-lg bg-card p-5">{["w-1/4", "w-3/5", "w-2/3"].map(bar)}</div>
+      </div>
+    </div>
+  );
+}
+
 /** 読み込み中・読み込みの失敗の本文(null なら読み込めている)。名詞だけ画面ごとに替える(docs/design/stock-master/ OD-stock-master-02 (1)) */
 export function loadStateBody({
-  load, offline, showLoadingText, noun, onRetry, className,
+  load, offline, noun, onRetry, className,
 }: {
   load: "loading" | "ready" | "error";
   offline: boolean;
-  showLoadingText: boolean;
   noun: string;
   onRetry: () => void;
   className?: string;
 }): React.ReactNode {
   if (load === "loading") {
-    return showLoadingText ? (
-      <StateCard role="status" className={className}>
-        読み込んでいます…
-      </StateCard>
-    ) : (
-      <></>
-    );
+    return <LoadingSkeleton />;
   }
   if (load === "error") {
     return offline ? (
