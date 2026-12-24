@@ -85,7 +85,7 @@ test("マスタ: 追加・名前の変更・同じ名前の誤り・空は何も
   await genres.getByLabel("新しいジャンル").fill("  乾物 ");
   await genres.getByRole("button", { name: "追加" }).click();
   await expect(mrow(page, "ジャンル", "乾物")).toContainText("既定の場所: 未選択"); // 新しいジャンルの既定は未選択
-  await expect.poll(() => names(h, "genre").at(-1)).toBe("乾物");
+  await expect.poll(() => names(h, "genre").at(-2)).toBe("乾物");
   expect(genreDefault(h, "乾物")).toBeNull();
 
   // 同じ名前は誤り、空は何も起きない
@@ -105,7 +105,7 @@ test("マスタ: 追加・名前の変更・同じ名前の誤り・空は何も
   await page.getByLabel("乾物の名前").fill("乾物類");
   await page.getByRole("button", { name: "保存" }).click();
   await expect(mrow(page, "ジャンル", "乾物類")).toBeVisible();
-  await expect.poll(() => names(h, "genre").at(-1)).toBe("乾物類");
+  await expect.poll(() => names(h, "genre").at(-2)).toBe("乾物類");
 
   // 場所と単位(単位の追加は「±で数える」)
   await card(page, "場所").getByLabel("新しい場所").fill("パントリー");
@@ -198,7 +198,7 @@ test("マスタ: 「±で数える」を切り替えると、食材の在庫に 
 test("品物の一覧: ジャンルのまとまり、いつもの の付け外し、削除と元に戻す。保存される", async ({ page }, info) => {
   const h = stockHousehold(info, SUITE);
   await openItems(page, info);
-  await expect(page.getByRole("heading", { level: 2 })).toHaveText(["野菜・果物", "肉", "卵・乳製品", "冷凍食品", "主食(米・パン・麺)", "調味料", "お菓子", "その他"]);
+  await expect(page.getByRole("heading", { level: 2 })).toHaveText(["野菜・果物", "肉", "調味料", "卵・乳製品", "お菓子", "冷凍食品", "主食(米・パン・麺)", "その他"]);
   await expect(card(page, "卵・乳製品")).toContainText("3件");
   await expect(page.getByRole("link", { name: "牛乳を編集" })).toContainText("数で管理");
   await expect(page.getByRole("link", { name: "マヨネーズを編集" })).toContainText("残量で管理");

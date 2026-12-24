@@ -112,7 +112,8 @@ test("入力欄を打った直後に、画面の下端の行を押しても空�
   await open(page, "stock/shopping-list/", "買い物リスト");
   await page.locator('input[id^="shopping-add-"]:visible').focus();
   await expect(page.locator("[data-bottom-stack]")).toHaveCount(0);
-  const box = page.getByRole("checkbox").nth(8);
+  const name = (await page.locator("[data-entry-name]").nth(8).innerText()).trim();
+  const box = page.getByRole("checkbox", { name }); // チェックすると一番下へ動くので、名前で追う
   // 行を、タブが戻ると隠れる高さ(下端から 40px)に置く
   await box.evaluate((el) => {
     const r = el.getBoundingClientRect();

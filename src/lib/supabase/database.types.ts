@@ -7,14 +7,14 @@ export type Database = {
           Tables: {
             "genre": {
                   Row: {
-                    "created_at": string,"default_location_id": string | null,"household_id": string,"id": string,"name": string,"sort_order": number,"updated_at": string
+                    "created_at": string,"default_location_id": string | null,"household_id": string,"id": string,"is_supply": boolean,"name": string,"sort_order": number,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "created_at"?: string,"default_location_id"?: string | null,"household_id": string,"id"?: string,"name": string,"sort_order": number,"updated_at"?: string
+                    "created_at"?: string,"default_location_id"?: string | null,"household_id": string,"id"?: string,"is_supply"?: boolean,"name": string,"sort_order": number,"updated_at"?: string
                   }
                   Update: {
-                    "created_at"?: string,"default_location_id"?: string | null,"household_id"?: string,"id"?: string,"name"?: string,"sort_order"?: number,"updated_at"?: string
+                    "created_at"?: string,"default_location_id"?: string | null,"household_id"?: string,"id"?: string,"is_supply"?: boolean,"name"?: string,"sort_order"?: number,"updated_at"?: string
                   }
                   Relationships: [
                     {

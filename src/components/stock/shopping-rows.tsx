@@ -1,21 +1,24 @@
 "use client";
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { flushSync } from "react-dom";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
-import { MAX_QUANTITY, type ShoppingListEntry, type ShoppingSource } from "@/modules/shopping/types";
+import { groupKeyOf, itemOf } from "@/modules/shopping/list-view";
+import { MAX_QUANTITY, type ItemName, type ShoppingListEntry, type ShoppingSection, type ShoppingSource } from "@/modules/shopping/types";
+import { SUPPLY_GROUP, type GenreGroup } from "@/modules/stock/masters";
 import { cn } from "cn";
+import { NativeSelect } from "./bits";
+import { SortHandle, sortStyle, useSort } from "./sort-handle";
 
-// 買い物リストの行(docs/design/stock-lists/ OD-stock-lists-03・04)。
-// 行を押す = チェック、左から右へスワイプしきる = 消す、「×1」= 個数と「消す」を開く、右端のつまみ = 並べ替え。縦に動かせばスクロール。
+// 買い物リストの行(docs/design/stock-route/。個数・つまみの形は docs/design/stock-lists/)。ジャンルごとに見出しで分け、チェックした行は一番下へ。
+// 行を押す = チェック、右から左へスワイプしきる = 消す、「×1」= 個数・ジャンル・「消す」を開く、右端のつまみ = 同じジャンルの中で並べ替え。縦に動かせばスクロール。
 
-const SOURCE_BADGE: Record<ShoppingSource, { label: string; variant: "secondary" | "warn" | "alert" | "muted" }> = {
+/** 手入力の行には札を出さない(OD-stock-route-08) */
+const SOURCE_BADGE: Partial<Record<ShoppingSource, { label: string; variant: "secondary" | "warn" | "alert" | "muted" }>> = {
   regular: { label: "いつもの", variant: "secondary" },
   low: { label: "減った", variant: "warn" },
   out: { label: "切れた", variant: "alert" },
-  manual: { label: "手入力", variant: "muted" },
   recipe: { label: "レシピ", variant: "muted" },
 };
 /** これだけ動くまでは、押したのか・スワイプか・スクロールかを決めない */
@@ -32,25 +35,22 @@ const REVEAL_DELAY_MS = 50;
 const REVEAL_GAP_PX = 8;
 /** 戻る動きの長さ(duration-150)より少し長い */
 const SWIPE_BACK_MS = 170;
-/** 並べ替え中に画面の端へ近づくと、送る */
-const EDGE_PX = 72;
-const EDGE_STEP_PX = 8;
+/** チェックした行・ジャンルを変えた行が、新しい場所へ滑る長さ(モックで承認) */
+const SLIDE_MS = 280;
 
 export type RowActions = {
   onToggle: (id: string) => void;
   onRemove: (id: string) => void;
   onQuantity: (id: string, quantity: number) => void;
+  /** 同じまとまりの中の toIndex 番目へ */
   onMove: (id: string, toIndex: number) => void;
+  onGenre: (entry: ShoppingListEntry, groupKey: string) => void;
 };
 
-/** 並べ替えの途中。DOM の順番は変えず、見た目だけをずらす(つかんでいる要素を動かすと、指の動きが届かなくなることがある) */
-type Sorting = { id: string; from: number; to: number; dy: number; height: number };
-
-export function ShoppingRows({ entries, ...actions }: { entries: ShoppingListEntry[] } & RowActions) {
-  const list = useRef<HTMLUListElement>(null);
+export function ShoppingRows({ sections, items, groups, offline, ...actions }: { sections: ShoppingSection[]; items: ItemName[]; groups: GenreGroup[]; offline: boolean } & RowActions) {
+  const root = useRef<HTMLDivElement>(null);
   const [openId, setOpenId] = useState<string | null>(null);
-  const [sorting, setSorting] = useState<Sorting | null>(null);
-  const stopSort = useRef<(() => void) | null>(null);
+  const { sorting, start: startSort, stop: stopSort, isActive: isSorting } = useSort();
   const blocked = useRef(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -59,28 +59,52 @@ export function ShoppingRows({ entries, ...actions }: { entries: ShoppingListEnt
     if (timer.current) clearTimeout(timer.current);
     timer.current = setTimeout(() => (blocked.current = false), ms);
   };
-  const ids = entries.map((e) => e.id).join(" ");
-  const shown = useRef(ids);
-  useLayoutEffect(() => {
-    if (shown.current === ids) return;
-    const now = new Set(ids.split(" "));
-    if (shown.current.split(" ").some((id) => id !== "" && !now.has(id))) block(AFTER_REMOVE_MS);
-    shown.current = ids;
-    stopSort.current?.(); // 並べ替えの途中で相手の変更が届いたら、場所の計算が合わなくなるのでやめる
-  }, [ids]);
   useEffect(
     () => () => {
-      stopSort.current?.();
       if (timer.current) clearTimeout(timer.current);
     },
     [],
   );
 
+  // 行が消えた・別のまとまりへ動いた直後は反応しない。動いた行は、前の場所から滑らせる(OD-stock-route-04。動きを減らす設定では動かさない)
+  const layout = sections.map((s) => `${s.key}:${s.entries.map((e) => e.id).join(",")}`).join(" ");
+  const last = useRef<{ layout: string; place: Map<string, string>; tops: Map<string, number> } | null>(null);
+  const toggled = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    if (sorting || !root.current) return;
+    const rows = [...root.current.querySelectorAll<HTMLElement>("li[data-entry]")].map((el) => ({ el, id: el.dataset.entry as string }));
+    const tops = new Map(rows.map(({ el, id }) => [id, el.offsetTop]));
+    const place = new Map(sections.flatMap((s) => s.entries.map((e) => [e.id, s.key] as const)));
+    const prev = last.current;
+    last.current = { layout, place, tops };
+    if (!prev || prev.layout === layout) return;
+    const moved = [...prev.place].some(([id, key]) => place.has(id) && place.get(id) !== key);
+    if (moved || [...prev.place.keys()].some((id) => !place.has(id))) block(AFTER_REMOVE_MS);
+    if (!moved) return;
+    // 別の ul へ移った行は作り直されるので、押したチェックのフォーカスを戻す
+    if (toggled.current && document.activeElement === document.body) {
+      root.current.querySelector<HTMLElement>(`[data-entry="${toggled.current}"] [role="checkbox"]`)?.focus({ preventScroll: true });
+    }
+    toggled.current = null;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    for (const { el, id } of rows) {
+      const from = prev.tops.get(id);
+      const distance = from === undefined ? 0 : from - el.offsetTop;
+      if (Math.abs(distance) > 1) el.animate([{ transform: `translateY(${distance}px)` }, { transform: "none" }], { duration: SLIDE_MS, easing: "ease-out" });
+    }
+  });
+  // 並べ替えの途中で相手の変更が届いたら、場所の計算が合わなくなるのでやめる
+  const sortedLayout = useRef(layout);
+  useLayoutEffect(() => {
+    if (sortedLayout.current !== layout) stopSort();
+    sortedLayout.current = layout;
+  });
+
   // 開いた部分が下のタブの裏に隠れるときだけ、見える所まで送る。送った直後は、二度押しの2回目が開いた「消す」に当たらないよう反応しない
   useEffect(() => {
     if (openId === null) return;
     const t = setTimeout(() => {
-      const row = list.current?.querySelector(`[data-entry="${openId}"]`);
+      const row = root.current?.querySelector(`[data-entry="${openId}"]`);
       if (!row) return;
       const limit = document.querySelector("[data-bottom-stack]")?.getBoundingClientRect().top ?? window.innerHeight;
       const hidden = row.getBoundingClientRect().bottom + REVEAL_GAP_PX - limit;
@@ -91,71 +115,9 @@ export function ShoppingRows({ entries, ...actions }: { entries: ShoppingListEnt
     return () => clearTimeout(t);
   }, [openId]);
 
-  const startSort = (e: React.PointerEvent, entry: ShoppingListEntry) => {
-    const ul = list.current;
-    if (!ul || blocked.current || stopSort.current || e.button > 0) return;
-    e.preventDefault();
-    // 開いていた行を閉じてから測る。閉じた分だけ位置がずれても、行が指から離れないようにする
-    const grabbed = e.currentTarget as HTMLElement;
-    const before = grabbed.getBoundingClientRect().top;
-    flushSync(() => setOpenId(null));
-    const shifted = grabbed.getBoundingClientRect().top - before;
-    const rows = [...ul.children].map((el) => ({ top: (el as HTMLElement).offsetTop, height: (el as HTMLElement).offsetHeight }));
-    const from = entries.findIndex((x) => x.id === entry.id);
-    const height = rows[from].height;
-    const pointer = e.pointerId;
-    const start = e.clientY + window.scrollY + shifted;
-    let y = e.clientY;
-    let to = from;
-    const update = () => {
-      const dy = y + window.scrollY - start;
-      const center = rows[from].top + height / 2 + dy;
-      const mid = (i: number) => rows[i].top + rows[i].height / 2;
-      to = from;
-      while (to > 0 && center < mid(to - 1)) to--;
-      while (to < rows.length - 1 && center > mid(to + 1)) to++;
-      setSorting({ id: entry.id, from, to, dy, height });
-    };
-    const move = (ev: PointerEvent) => {
-      if (ev.pointerId !== pointer) return;
-      y = ev.clientY;
-      update();
-    };
-    // 画面より長いリスト: 端に近づいている間、少しずつ送る
-    const edge = setInterval(() => {
-      const bottom = document.querySelector("[data-bottom-stack]")?.getBoundingClientRect().top ?? window.innerHeight;
-      const step = y < EDGE_PX * 2 ? -EDGE_STEP_PX : y > bottom - EDGE_PX ? EDGE_STEP_PX : 0;
-      if (step === 0) return;
-      window.scrollBy(0, step);
-      update();
-    }, 16);
-    const stop = () => {
-      clearInterval(edge);
-      document.removeEventListener("pointermove", move);
-      document.removeEventListener("pointerup", drop);
-      document.removeEventListener("pointercancel", cancel);
-      stopSort.current = null;
-      setSorting(null);
-    };
-    const drop = (ev: PointerEvent) => {
-      if (ev.pointerId !== pointer) return;
-      stop();
-      block(AFTER_MOVE_MS);
-      if (to !== from) actions.onMove(entry.id, to);
-    };
-    const cancel = (ev: PointerEvent) => {
-      if (ev.pointerId === pointer) stop();
-    };
-    document.addEventListener("pointermove", move);
-    document.addEventListener("pointerup", drop);
-    document.addEventListener("pointercancel", cancel);
-    stopSort.current = stop;
-    update();
-  };
-
   return (
-    <ul
-      ref={list}
+    <div
+      ref={root}
       className="relative"
       onClickCapture={(e) => {
         if (!blocked.current) return;
@@ -163,46 +125,108 @@ export function ShoppingRows({ entries, ...actions }: { entries: ShoppingListEnt
         e.stopPropagation();
       }}
     >
-      {entries.map((e, i) => {
-        const lifted = sorting?.id === e.id;
-        let shift = 0;
-        if (sorting && !lifted) {
-          if (i > sorting.from && i <= sorting.to) shift = -sorting.height;
-          if (i < sorting.from && i >= sorting.to) shift = sorting.height;
-        }
-        return (
-          <li
-            key={e.id}
-            data-entry={e.id}
-            data-lifted={lifted ? "" : undefined}
-            className={cn(
-              "relative border-t border-border first:border-t-0",
-              sorting && !lifted && "transition-transform duration-150 motion-reduce:transition-none",
-              lifted && "z-10 overflow-clip rounded-lg shadow-lift",
-            )}
-            style={sorting ? { transform: `translateY(${lifted ? sorting.dy : shift}px)` } : undefined}
-          >
-            <Row
-              entry={e}
-              open={openId === e.id}
-              isBlocked={() => blocked.current || stopSort.current !== null}
-              onMoved={() => block(AFTER_MOVE_MS)}
-              onOpen={() => setOpenId(openId === e.id ? null : e.id)}
-              onLift={(ev) => startSort(ev, e)}
-              onStep={(delta) => actions.onMove(e.id, i + delta)}
-              onToggle={() => actions.onToggle(e.id)}
-              onRemove={() => actions.onRemove(e.id)}
-              onQuantity={(q) => actions.onQuantity(e.id, q)}
-            />
-          </li>
-        );
-      })}
-    </ul>
+      {sections.map((s, at) => (
+        <section key={s.key} data-group={s.name} aria-labelledby={`shopping-group-${s.key}`} className={at === 0 ? "md:pt-3" : "mt-2 border-t-2 border-border pt-3"}>
+          <h2 id={`shopping-group-${s.key}`} className="text-base font-strong text-muted-foreground">
+            {s.name}
+          </h2>
+          <ul>
+            {s.entries.map((e, i) => {
+              const sort = sortStyle(sorting, e.id, i, s.entries.some((x) => x.id === sorting?.id));
+              return (
+                <li
+                  key={e.id}
+                  data-entry={e.id}
+                  data-lifted={sort.lifted ? "" : undefined}
+                  className={cn("relative border-t border-border bg-card first:border-t-0", sort.className)}
+                  style={sort.style}
+                >
+                  <Row
+                    entry={e}
+                    open={openId === e.id}
+                    isBlocked={() => blocked.current || isSorting()}
+                    onMoved={() => block(AFTER_MOVE_MS)}
+                    onOpen={() => setOpenId(openId === e.id ? null : e.id)}
+                    onLift={(ev) => {
+                      if (blocked.current) return;
+                      startSort(ev, e.id, {
+                        beforeMeasure: () => setOpenId(null),
+                        onDrop: (from, to) => {
+                          block(AFTER_MOVE_MS);
+                          if (to !== from) actions.onMove(e.id, to);
+                        },
+                      });
+                    }}
+                    onStep={(delta) => actions.onMove(e.id, i + delta)}
+                    onToggle={() => {
+                      toggled.current = e.id;
+                      setOpenId(null);
+                      actions.onToggle(e.id);
+                    }}
+                    onRemove={() => actions.onRemove(e.id)}
+                    onQuantity={(q) => actions.onQuantity(e.id, q)}
+                    genre={
+                      openId === e.id && (
+                        <GenrePicker
+                          entry={e}
+                          items={items}
+                          groups={groups}
+                          offline={offline}
+                          onPick={(key) => {
+                            setOpenId(null);
+                            actions.onGenre(e, key);
+                          }}
+                        />
+                      )
+                    }
+                  />
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      ))}
+    </div>
+  );
+}
+
+/**
+ * 行のジャンル(OD-stock-route-02)。知らない品物は、どのまとまりも選べる(「日用品」なら日用品になる)。
+ * もうある品物は種別を変えられない(OD-stock-uiux-19 A)ので、食材は食材のジャンルだけ、日用品は文だけ。
+ */
+function GenrePicker({ entry, items, groups, offline, onPick }: { entry: ShoppingListEntry; items: ItemName[]; groups: GenreGroup[]; offline: boolean; onPick: (key: string) => void }) {
+  const id = `shopping-genre-${entry.id}`;
+  const item = itemOf(entry, items);
+  const line = "pb-3 pl-10 text-base";
+  if (item?.itemKind === "supply") return <p className={line}>ジャンル: 日用品</p>;
+  if (offline) return <p className={cn(line, "text-muted-foreground")}>ジャンルを変えるには、電波が要ります。</p>;
+  const current = groupKeyOf(entry, items, groups);
+  return (
+    <div
+      className={cn(line, "flex items-center gap-3")}
+      // 選択肢を開くと、離したことが届かない端末がある。行のスワイプとして数えない
+      onPointerDown={(e) => e.stopPropagation()}
+    >
+      <label htmlFor={id} className="shrink-0">
+        ジャンル
+      </label>
+      <div className="min-w-0 flex-1">
+        <NativeSelect id={id} value={current} onChange={(e) => onPick(e.target.value)}>
+          {groups
+            .filter((g) => (g.key === SUPPLY_GROUP.key ? !item : g.id !== null || g.key === current))
+            .map((g) => (
+              <option key={g.key} value={g.key}>
+                {g.name}
+              </option>
+            ))}
+        </NativeSelect>
+      </div>
+    </div>
   );
 }
 
 function Row({
-  entry, open, isBlocked, onMoved, onOpen, onLift, onStep, onToggle, onRemove, onQuantity,
+  entry, open, isBlocked, onMoved, onOpen, onLift, onStep, onToggle, onRemove, onQuantity, genre,
 }: {
   entry: ShoppingListEntry;
   open: boolean;
@@ -214,6 +238,7 @@ function Row({
   onToggle: () => void;
   onRemove: () => void;
   onQuantity: (q: number) => void;
+  genre: React.ReactNode;
 }) {
   const { name, quantity } = entry;
   const badge = SOURCE_BADGE[entry.source];
@@ -236,15 +261,16 @@ function Row({
     <div
       // 動かしている間だけ切り取る(いつも切り取ると、少しはみ出すつまみの押せる範囲が欠ける)
       className={cn("relative", swipe && "overflow-clip")}
+      onDragStart={(e) => e.preventDefault()} // マウスで選択された文字のドラッグが始まると、スワイプが途中で切れる
       onPointerDown={(e) => {
-        if (isBlocked() || e.button > 0 || start.current) return;
+        if (isBlocked() || e.button > 0 || !e.isPrimary) return; // 2本めの指は数えない。前の動きが行の外で終わっていても、新しく始める
         if (back.current) clearTimeout(back.current);
         start.current = { pointer: e.pointerId, x: e.clientX, y: e.clientY, width: e.currentTarget.offsetWidth, moved: "", full: false };
       }}
       onPointerMove={(e) => {
         const s = start.current;
         if (!s || s.pointer !== e.pointerId || s.moved === "other") return;
-        const dx = e.clientX - s.x;
+        const dx = s.x - e.clientX; // 右から左が正
         const dy = e.clientY - s.y;
         if (!s.moved) {
           if (Math.hypot(dx, dy) < SLOP_PX) return;
@@ -274,13 +300,13 @@ function Row({
       }}
     >
       {swipe && (
-        <div aria-hidden="true" data-swipe-under="" className="absolute inset-0 flex items-center bg-alert px-4 font-strong text-alert-foreground">
+        <div aria-hidden="true" data-swipe-under="" className="absolute inset-0 flex items-center justify-end bg-alert px-4 font-strong text-alert-foreground">
           {swipe.full ? "離すと消えます" : "消す"}
         </div>
       )}
       <div
         className={cn("relative touch-pan-y bg-card select-none", swipe?.back && "transition-transform duration-150 ease-out motion-reduce:transition-none")}
-        style={swipe ? { transform: `translateX(${swipe.dx}px)` } : undefined}
+        style={swipe ? { transform: `translateX(${-swipe.dx}px)` } : undefined}
       >
         <div className="flex items-center">
           <label className="flex min-h-16 min-w-0 flex-1 items-center gap-3 py-2 md:min-h-14">
@@ -289,7 +315,7 @@ function Row({
               <span data-entry-name="" className={cn("min-w-0 text-lg font-strong break-words", entry.isChecked && "text-muted-foreground line-through")}>
                 {name}
               </span>
-              <Badge variant={badge.variant}>{badge.label}</Badge>
+              {badge && <Badge variant={badge.variant}>{badge.label}</Badge>}
             </span>
           </label>
           <button
@@ -301,25 +327,7 @@ function Row({
           >
             <span className={cn("inline-flex h-8 items-center rounded-control px-2.5", quantity > 1 ? "bg-secondary font-strong text-secondary-foreground" : "text-muted-foreground")}>×{quantity}</span>
           </button>
-          <button
-            type="button"
-            aria-label={`${name}を並べ替える`}
-            data-sort-handle=""
-            onPointerDown={(e) => {
-              e.stopPropagation(); // 行のスワイプにしない
-              onLift(e);
-            }}
-            onKeyDown={(e) => {
-              if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
-              e.preventDefault();
-              onStep(e.key === "ArrowUp" ? -1 : 1);
-            }}
-            className="-mr-2.5 inline-flex size-11 shrink-0 cursor-grab touch-none items-center justify-center text-muted-foreground outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
-          >
-            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
-              <path d="M5 9h14M5 15h14" />
-            </svg>
-          </button>
+          {!entry.isChecked && <SortHandle name={name} onLift={onLift} onStep={onStep} />}
         </div>
         {open && (
           <div className="flex items-center justify-between pb-3 pl-10">
@@ -346,6 +354,7 @@ function Row({
             </Button>
           </div>
         )}
+        {genre}
       </div>
     </div>
   );

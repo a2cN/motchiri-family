@@ -15,9 +15,9 @@ export const FIXED_NOW = new Date("2026-10-23T12:00:00+09:00"); // 金曜。期�
  * "shopping"(stock-shopping.spec.ts。L1・L2)、"lshots"(stock-shopping-screens.spec.ts。LS)、
  * "sync"(stock-shopping-sync.spec.ts。Y1・Y2)、"offline"(stock-shopping-offline.spec.ts。O1・O2)、
  * "feedback"(stock-shopping-feedback.spec.ts。FB。stock-feedback part 2)、"safe"(safe-area.spec.ts。SA。stock-feedback part 1)、
- * "layout"(stock-layout.spec.ts。LY)、"lists"(stock-lists.spec.ts。T1・T2)
+ * "layout"(stock-layout.spec.ts。LY)、"lists"(stock-lists.spec.ts。T1・T2)、"route"(stock-route.spec.ts。R1・R2)
  */
-export type Suite = "main" | "shots" | "master" | "mshots" | "supply" | "sshots" | "shopping" | "lshots" | "sync" | "offline" | "feedback" | "safe" | "layout" | "lists";
+export type Suite = "main" | "shots" | "master" | "mshots" | "supply" | "sshots" | "shopping" | "lshots" | "sync" | "offline" | "feedback" | "safe" | "layout" | "lists" | "route";
 
 const SUITE_KEYS: Record<Suite, { household: string; email: (n: 1 | 2) => string }> = {
   main: { household: "HOUSEHOLD_ID", email: (n) => `S${n}_EMAIL` },
@@ -34,6 +34,7 @@ const SUITE_KEYS: Record<Suite, { household: string; email: (n: 1 | 2) => string
   safe: { household: "SAFE_HOUSEHOLD_ID", email: () => "SA_EMAIL" },
   layout: { household: "LAYOUT_HOUSEHOLD_ID", email: () => "LY_EMAIL" },
   lists: { household: "LISTS_HOUSEHOLD_ID", email: (n) => `T${n}_EMAIL` },
+  route: { household: "ROUTE_HOUSEHOLD_ID", email: (n) => `R${n}_EMAIL` },
 };
 
 export function stockWho(info: TestInfo, n: 1 | 2, suite: Suite = "main") {

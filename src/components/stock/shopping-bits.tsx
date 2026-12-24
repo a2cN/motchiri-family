@@ -31,6 +31,15 @@ export function PendingLine({ count, className }: { count: number; className?: s
   );
 }
 
+/** 買い物リストが1つも無い(OD-stock-route-06) */
+export function NoListCard({ action, className }: { action: React.ReactNode; className?: string }) {
+  return (
+    <StateCard title="買い物リストはありません" className={className} action={action}>
+      リストを作ると、品物とメモを書けます。
+    </StateCard>
+  );
+}
+
 export const OFFLINE_BODY = "買い物リストとメモは、このまま使えます。変えたところは、電波が戻ると送ります。";
 
 /** ローカルが空(電波が無く、端末に写しも無い)のカード。名詞だけ画面ごとに替える(docs/design/stock-shopping/ States) */

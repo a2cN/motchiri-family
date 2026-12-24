@@ -2,10 +2,13 @@
 // OD-stock-food-06 の答えはここだけに効く: (1) ジャンルは品物の値を書き換える / 単位は在庫が 0 件のときだけ書き換え、在庫があるのに違えば誤り /
 // 管理のしかたが違えば誤り (2) 期限を空で登録したときは前回の日数を残す (3) 場所なしで登録したら場所なしを覚える (4) 品物の編集では前回の値を変えない。
 import { addDays, daysBetween } from "./dates";
+import { sortMasters } from "./masters";
 import { supplyStockOf } from "./supply";
 import type { Item, ItemKind, ItemPatch, NewItem, NewItemStock, StockData, StockLevel, StockPatch, Tracking } from "./types";
 
 export type RegistrationInput = {
+  /** 品物だけを登録する(在庫は増やさない。OD-stock-route-10)。種別・品物名・ジャンルだけを使う */
+  itemOnly?: boolean;
   /** 食材か日用品(OD-stock-uiux-40 A)。日用品は genreId・locationId・expiresOn に null を渡す */
   kind: ItemKind;
   /** 前後の空白を除いた品物名 */
@@ -107,6 +110,7 @@ export function validateRegistration(input: RegistrationInput, data: StockData):
   const name = input.name.trim();
   if (name === "") return { error: "name_empty" };
   const existing = findItemByName(name, data);
+  if (input.itemOnly) return validateItemOnly(input, existing, data);
   if (existing) {
     if (existing.itemKind !== input.kind) {
       return { error: "kind_mismatch", itemName: existing.name, currentKind: existing.itemKind };
@@ -138,6 +142,7 @@ export function planRegistration(
 ): RegistrationPlan | RegistrationError {
   const invalid = validateRegistration(input, data);
   if (invalid) return invalid;
+  if (input.itemOnly) return planItemOnly(input, data, ids);
   const name = input.name.trim();
   const isCount = input.tracking === "count";
   const isSupply = input.kind === "supply";
@@ -186,6 +191,43 @@ export function planRegistration(
   if (Object.keys(patch).length > 0) plan.itemPatch = { id: existing.id, patch };
   if (isCount) plan.newStock = stockFor(existing.id, input, ids);
   return plan;
+}
+
+// ---- 品物だけの登録(OD-stock-route-10)。新しい品物は「数で管理・単位 個」、在庫の行も補充の目安も作らない(「減ったもの」に数えない) ----
+const defaultUnit = (data: StockData) => {
+  const units = sortMasters(data.units);
+  return units.find((u) => u.name === "個") ?? units.find((u) => u.isCountable) ?? units[0];
+};
+function validateItemOnly(input: RegistrationInput, existing: Item | undefined, data: StockData): RegistrationError | null {
+  if (existing && existing.itemKind !== input.kind) return { error: "kind_mismatch", itemName: existing.name, currentKind: existing.itemKind };
+  if (input.kind === "food" && input.genreId === null) return { error: "genre_missing" };
+  return existing || defaultUnit(data) ? null : { error: "unit_missing" };
+}
+function planItemOnly(input: RegistrationInput, data: StockData, ids: RegistrationIds): RegistrationPlan {
+  const { kind, genreId, supplyGenre } = input;
+  const existing = findItemByName(input.name, data);
+  if (existing) {
+    // もうある品物: 選んだジャンルだけを書き換える。日用品のジャンルが空なら、今の値を消さない
+    if (kind === "food") return existing.genreId === genreId ? {} : { itemPatch: { id: existing.id, patch: { genreId } } };
+    return supplyGenre === null || existing.supplyGenre === supplyGenre ? {} : { itemPatch: { id: existing.id, patch: { supplyGenre } } };
+  }
+  const food = kind === "food";
+  return {
+    newItem: {
+      id: ids.itemId, householdId: ids.householdId, name: input.name.trim(), itemKind: kind, tracking: "count",
+      genreId: food ? genreId : null, unitId: defaultUnit(data).id, locationId: null, stockLevel: null,
+      restockAtCount: null, restockAtLevel: null, isRegular: false, lastExpiryDays: null,
+      supplyGenre: food ? null : supplyGenre, note: null, purchasedOn: null,
+    },
+  };
+}
+/** 品物だけを登録するときの入力 */
+export function itemOnlyInput(o: { kind: ItemKind; name: string; genreId: string | null; supplyGenre: string | null; today: string }): RegistrationInput {
+  const food = o.kind === "food";
+  return {
+    itemOnly: true, kind: o.kind, name: o.name.trim(), genreId: food ? o.genreId : null, supplyGenre: food ? null : o.supplyGenre, note: null,
+    tracking: "count", unitId: null, quantity: null, stockLevel: "full", locationId: null, purchasedOn: o.today, expiresOn: null, restockAtCount: null, restockAtLevel: null,
+  };
 }
 
 /** 既存の日用品への登録(30 Interfaces §4)。ジャンル・備考は書き換え、残量は残量を、数は今の数に足す */

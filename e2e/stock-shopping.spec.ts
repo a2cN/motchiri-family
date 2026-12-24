@@ -104,7 +104,8 @@ test("手入力: 追加・前後の空白を除く・同じ名前は足さず入
   const settled = trackWrites(page);
   await openShoppingList(page, info);
   await addManual(page, "  豆乳 ");
-  await expect(rowOf(page, "豆乳")).toContainText("手入力");
+  await expect(rowOf(page, "豆乳")).toBeVisible();
+  await expect(page.getByText("手入力")).toHaveCount(0); // 札は出さない(OD-stock-route-08)
   await expect(addInput(page)).toHaveValue("");
   await expect.poll(() => dbEntry(h, "豆乳")?.source).toBe("manual");
   // 重複: 足さず、入力欄に残し、通知
@@ -121,7 +122,7 @@ test("手入力: 追加・前後の空白を除く・同じ名前は足さず入
   await addInput(page).fill("ヨーグ");
   await expect(page.getByRole("group", { name: "品物名の候補" }).getByRole("button", { name: "ヨーグルト" })).toBeVisible();
   await page.getByRole("group", { name: "品物名の候補" }).getByRole("button", { name: "ヨーグルト" }).click();
-  await expect(rowOf(page, "ヨーグルト")).toContainText("手入力");
+  await expect(rowOf(page, "ヨーグルト")).toBeVisible();
   await expect.poll(() => dbEntry(h, "ヨーグルト")?.item_id).toBeNull();
   // 消す(削除の印)→ すぐ「元に戻す」(通知は 6 秒で消える)
   await removeRow(page, "豆乳");
@@ -142,15 +143,15 @@ test("手入力: 追加・前後の空白を除く・同じ名前は足さず入
 });
 
 // ---- チェックで残量 ○(ST-D03) ----
-test("チェック: 行は動かず、残量の品物(しょうゆ)は ○ になり購入日が入る。外すと前の残量(△)に戻る。保存される", async ({ page }, info) => {
+test("チェック: 行は一番下へ動き(外すと戻る)、残量の品物(しょうゆ)は ○ になり購入日が入る。外すと前の残量(△)に戻る。保存される", async ({ page }, info) => {
   const h = stockHousehold(info, SUITE);
   await openShoppingList(page, info);
   await addManual(page, "豆乳");
   await expect(rowOf(page, "豆乳")).toBeVisible();
-  const order = await page.locator("li[data-entry]").allInnerTexts();
+  expect(await rowNames(page)).toEqual(["しょうゆ", "豆乳"]); // 調味料 → その他
   await checkbox(page, "しょうゆ").click();
   await expect(checkbox(page, "しょうゆ")).toBeChecked();
-  expect(await page.locator("li[data-entry]").allInnerTexts()).toEqual(order); // チェックしても動かない
+  expect(await rowNames(page)).toEqual(["豆乳", "しょうゆ"]);
   await expect.poll(() => dbItem(h, "しょうゆ")?.stock_level).toBe("full");
   const item = dbItem(h, "しょうゆ");
   expect(item?.purchased_on).toBe("2026-10-23".replace("2026-10-23", String(sql("select (now() at time zone 'Asia/Tokyo')::date::text as d")[0].d)));
@@ -158,6 +159,7 @@ test("チェック: 行は動かず、残量の品物(しょうゆ)は ○ に�
   await page.reload();
   await expect(checkbox(page, "しょうゆ")).toBeChecked();
   await checkbox(page, "しょうゆ").click();
+  expect(await rowNames(page)).toEqual(["しょうゆ", "豆乳"]);
   await expect.poll(() => dbItem(h, "しょうゆ")?.stock_level).toBe("low");
   await expect.poll(() => dbEntry(h, "しょうゆ")?.is_checked).toBe(false);
   // 手入力の行でも、同じ名前の残量の品物は ○ になる(L-06。承認済みモックと違う一点)
@@ -175,7 +177,9 @@ test("在庫登録: 数の食材(牛乳)に足す・残量の品物(しょうゆ
   await addManual(page, "牛乳");
   await addManual(page, "豆乳");
   await checkbox(page, "牛乳").click();
+  await page.waitForTimeout(400); // 行が動いた直後は反応しない
   await checkbox(page, "豆乳").click();
+  await page.waitForTimeout(400); // 行が動いた直後は反応しない
   await checkbox(page, "しょうゆ").click();
   await chooseMenu(page, "在庫に登録(3件)");
   await expect(page.locator("h1")).toHaveText("在庫に登録");
@@ -221,6 +225,7 @@ test("在庫登録: 数の日用品は今の数に足す(R3-18。最初の行に
   await openShoppingList(page, info);
   await addManual(page, "洗濯用洗剤");
   await checkbox(page, "洗濯用洗剤").click();
+  await page.waitForTimeout(400); // 行が動いた直後は反応しない
   await checkbox(page, "牛乳").click();
   await chooseMenu(page, /^在庫に登録/);
   await typeIn(qty(page, "洗濯用洗剤"), "3");

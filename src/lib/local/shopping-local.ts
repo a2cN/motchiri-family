@@ -41,13 +41,14 @@ export class DexieShoppingLocal implements ShoppingLocal {
 
   async load() {
     await this.ensureOwner();
-    const [list, tabs, memos, outbox, cursor, candidates, activeTab] = await Promise.all([
+    const [list, tabs, memos, outbox, cursor, candidates, groups, activeTab] = await Promise.all([
       this.db.shoppingList.toArray(),
       this.db.shoppingTab.toArray(),
       this.db.shoppingMemo.toArray(),
       this.db.outbox.orderBy("seq").toArray(),
       this.db.meta.get("cursor"),
       this.db.meta.get("candidates"),
+      this.db.meta.get("groups"),
       this.db.meta.get("activeTab"),
     ]);
     const cursorValue = cursor?.key === "cursor" ? cursor.value : null;
@@ -58,6 +59,7 @@ export class DexieShoppingLocal implements ShoppingLocal {
       }),
       activeTabId: activeTab?.key === "activeTab" ? activeTab.value : null,
       candidates: candidates?.key === "candidates" ? candidates.value : [],
+      groups: groups?.key === "groups" ? groups.value : [],
       cursor: cursorValue,
     };
   }
@@ -71,6 +73,7 @@ export class DexieShoppingLocal implements ShoppingLocal {
       if (change.activeTabId !== undefined) await db.meta.put({ key: "activeTab", value: change.activeTabId });
       if (change.cursor !== undefined) await db.meta.put({ key: "cursor", value: change.cursor });
       if (change.candidates) await db.meta.put({ key: "candidates", value: change.candidates });
+      if (change.groups) await db.meta.put({ key: "groups", value: change.groups });
       if (change.outboxRemove?.length) await db.outbox.bulkDelete(change.outboxRemove);
       if (change.outboxPut?.length) await db.outbox.bulkPut(change.outboxPut);
       if (change.outboxAdd?.length) await db.outbox.bulkPut(change.outboxAdd);

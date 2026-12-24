@@ -1,13 +1,14 @@
 import * as realApi from "@/lib/supabase/stock";
 import { subscribeHousehold as realSubscribe, type ChannelStatus, type RowChange } from "@/lib/supabase/realtime";
 import type { StockFailure, StockResult, StockTable } from "@/lib/supabase/stock";
+import { planMove } from "@/lib/reorder";
 import { cmpTs } from "@/lib/timestamp";
 import { TimeoutError, withTimeout } from "@/lib/timing";
 import { todayInJst } from "./dates";
 import { checkItemName, planTrackingChange, type TrackingChangeInput } from "./items";
 import { fromRestockUi, type RestockUi } from "./restock";
 import { NEXT_LEVEL } from "./levels";
-import { checkMasterName, isMasterInUse, nextSortOrder, softReferences, type SoftReference } from "./masters";
+import { checkMasterName, genreGroups, isMasterInUse, newGenreOrder, nextSortOrder, softReferences, sortMasters, type GenreGroup, type SoftReference } from "./masters";
 import { stepQuantity } from "./quantity";
 import { planRegistration, type RegistrationError, type RegistrationInput } from "./registration";
 import { normalizeFreeText, supplyStockOf } from "./supply";
@@ -33,6 +34,8 @@ export type StockSnapshot = {
   connection: Connection;
   /** 画面に見せる値(保存を待たない変更を含む) */
   data: StockData;
+  /** 買い物リストのまとまりの順(食材のジャンル・日用品・その他) */
+  genreGroups: GenreGroup[];
   /** 送信中・送信待ちの行の id */
   pendingIds: ReadonlySet<string>;
   /** 日本時間の今日。日付が変わったら変わる */
@@ -142,7 +145,7 @@ function mutableOf(table: StockTable, row: AnyStockRow): Record<string, unknown>
     case "item_stock":
       return pick(["quantity", "locationId", "expiresOn", "purchasedOn"]);
     case "genre":
-      return pick(["name", "defaultLocationId"]);
+      return pick(["name", "defaultLocationId", "sortOrder"]);
     case "location":
       return pick(["name"]);
     case "unit":
@@ -235,7 +238,7 @@ export class StockStore {
   private viewData(): StockData {
     const v = this.view;
     return {
-      genres: [...v.genre.values()] as Genre[],
+      genres: ([...v.genre.values()] as Genre[]).filter((g) => !g.isSupply),
       locations: [...v.location.values()] as Location[],
       units: [...v.unit.values()] as Unit[],
       items: [...v.item.values()] as Item[],
@@ -247,6 +250,7 @@ export class StockStore {
       load: this.load,
       connection: this.connection,
       data: this.viewData(),
+      genreGroups: genreGroups([...this.view.genre.values()] as Genre[]),
       pendingIds: new Set([...this.entries.values()].map((e) => e.id)),
       today: this.today,
     };
@@ -632,7 +636,7 @@ export class StockStore {
     const check = checkMasterName(kind, name, this.viewData());
     if (!check.ok) return check;
     const stamp = this.now().toISOString();
-    const base = { id: this.newId(), householdId: this.householdId, name: check.name, sortOrder: nextSortOrder(this.mastersOf(kind)) };
+    const base = { id: this.newId(), householdId: this.householdId, name: check.name, sortOrder: kind === "genre" ? newGenreOrder(this.mastersOf(kind) as Genre[]) : nextSortOrder(this.mastersOf(kind)) };
     const row: Genre | Location | Unit =
       kind === "genre" ? { ...base, defaultLocationId: null, createdAt: stamp, updatedAt: stamp }
         : kind === "unit" ? { ...base, isCountable: true, createdAt: stamp, updatedAt: stamp }
@@ -656,6 +660,10 @@ export class StockStore {
   }
   setGenreDefaultLocation(genreId: string, locationId: string | null): void {
     this.patchMaster("genre", genreId, { defaultLocationId: locationId });
+  }
+  /** 買い物リストのまとまりの順で toIndex 番目に置く(OD-stock-route-03)。変えた行だけを送る */
+  moveGenre(id: string, toIndex: number): void {
+    for (const m of planMove(sortMasters(this.mastersOf("genre")), id, toIndex)) this.patchMaster("genre", m.id, { sortOrder: m.sortOrder });
   }
   setUnitCountable(unitId: string, value: boolean): void {
     this.patchMaster("unit", unitId, { isCountable: value });

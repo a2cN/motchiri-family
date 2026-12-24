@@ -1,4 +1,5 @@
 import Dexie, { type EntityTable } from "dexie";
+import type { GenreGroup } from "@/modules/stock/masters";
 import type { ItemName, OutboxOp, ShoppingListEntry, ShoppingTab } from "@/modules/shopping/types";
 
 // 端末のデータ(IndexedDB。30_architecture.md Interfaces §7)。dexie を import してよいのは src/lib/local/ だけ(ESLint。ADR 0004 の決まり)。
@@ -8,6 +9,7 @@ export type MetaRow =
   | { key: "owner"; value: { householdId: string; userId: string } }
   | { key: "cursor"; value: string | null }
   | { key: "candidates"; value: ItemName[] }
+  | { key: "groups"; value: GenreGroup[] }
   | { key: "activeTab"; value: string };
 
 /** 更新前の版(version 1)のメモの写し。読むだけ(modules/shopping/legacy.ts がタブに読み替える) */

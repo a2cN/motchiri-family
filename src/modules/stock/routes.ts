@@ -28,6 +28,7 @@ export function itemsHref(o: { from?: StockOrigin; kind?: ItemKind } = {}): stri
 }
 export const shoppingListHref = (): string => "/stock/shopping-list/";
 export const shoppingMemoHref = (): string => "/stock/shopping-memo/";
+export const genreOrderHref = (): string => "/stock/genre-order/";
 export const checkInHref = (): string => "/stock/check-in/";
 export const mastersHref = (o: { from?: StockOrigin } = {}): string => `/stock/masters/${query([["from", o.from]])}`;
 export const itemNewHref = (o: { from?: StockOrigin } = {}): string => `/stock/item-new/${query([["from", o.from]])}`;

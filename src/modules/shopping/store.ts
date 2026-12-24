@@ -2,16 +2,17 @@ import * as realApi from "@/lib/supabase/shopping";
 import type { ShoppingApi } from "@/lib/supabase/shopping";
 import { subscribeShopping as realSubscribe, type ChannelStatus, type ShoppingChange } from "@/lib/supabase/realtime";
 import type { StockFailure, StockResult } from "@/lib/supabase/stock";
+import { planMove } from "@/lib/reorder";
 import { cmpTs } from "@/lib/timestamp";
 import { TimeoutError, withTimeout } from "@/lib/timing";
+import type { GenreGroup } from "@/modules/stock/masters";
 import type { RegisterResult, ShoppingHooks, UndoHandle } from "@/modules/stock/store";
 import type { RegistrationInput } from "@/modules/stock/registration";
 import { MemoryShoppingLocal } from "./memory-local";
 import { applyOps, coalesce, dependents, pendingCount, resendDelay } from "./outbox";
-import { autoItems, checkedEntries, listView, tabView } from "./list-view";
-import { planMove } from "./reorder";
+import { autoItems, checkedEntries, listView, sectionsOf, tabView } from "./list-view";
 import {
-  DEFAULT_TAB_NAME, EPOCH, MAX_QUANTITY, MAX_TABS, MAX_TAB_NAME,
+  EPOCH, MAX_QUANTITY, MAX_TABS, MAX_TAB_NAME,
   type CheckInResult, type CheckInSubmission, type EntryPatch, type ItemName, type NewOutboxOp, type OutboxOp, type ShoppingListEntry, type ShoppingLocal,
   type ShoppingSnapshot, type ShoppingSource, type ShoppingTab,
 } from "./types";
@@ -64,6 +65,7 @@ export class ShoppingStore implements ShoppingHooks {
   private outbox: OutboxOp[] = [];
   private cursor: string | null = null;
   private candidates: ItemName[] = [];
+  private groups: GenreGroup[] = [];
   private nextSeq = 1;
   private lockedSeq: number | null = null;
   /** 端末の写しの読み込みが終わった(F7) */
@@ -153,6 +155,8 @@ export class ShoppingStore implements ShoppingHooks {
       tabs,
       activeTabId: active?.id ?? null,
       entries,
+      sections: sectionsOf(entries, this.candidates, this.groups),
+      groups: this.groups,
       memo: active ? (this.memoDrafts.get(active.id) ?? active.memo) : "",
       candidates: this.candidates,
       autoCount: autoItems(this.candidates, entries).length,
@@ -248,7 +252,7 @@ export class ShoppingStore implements ShoppingHooks {
 
   private async init(): Promise<void> {
     // 端末のデータが読めなくても動く(正本はサーバー。写しなしの状態で始める)
-    const saved = await this.local.load().catch(() => ({ list: [], tabs: [], activeTabId: null, outbox: [], candidates: [], cursor: null }) as Awaited<ReturnType<ShoppingLocal["load"]>>);
+    const saved = await this.local.load().catch(() => ({ list: [], tabs: [], activeTabId: null, outbox: [], candidates: [], groups: [], cursor: null }) as Awaited<ReturnType<ShoppingLocal["load"]>>);
     if (this.stopped) return;
     for (const e of saved.list) if (!this.copy.has(e.id)) this.copy.set(e.id, e);
     for (const t of saved.tabs) if (!this.tabCopy.has(t.id)) this.tabCopy.set(t.id, t);
@@ -258,6 +262,7 @@ export class ShoppingStore implements ShoppingHooks {
     this.outbox = [...saved.outbox, ...added];
     this.nextSeq = Math.max(this.nextSeq, ...this.outbox.map((o) => o.seq + 1));
     if (this.candidates.length === 0) this.candidates = saved.candidates;
+    if (this.groups.length === 0) this.groups = saved.groups;
     this.cursor ??= saved.cursor;
     if (this.cursor !== null) this.load = "ready";
     this.localLoaded = true;
@@ -449,7 +454,7 @@ export class ShoppingStore implements ShoppingHooks {
     for (const { updatedAt: t } of [...list.value, ...tabs.value]) {
       if (cursor === null || cmpTs(t, cursor) > 0) cursor = t;
     }
-    this.cursor = cursor;
+    this.cursor = cursor ??= EPOCH; // 行もタブも1つも無い世帯でも、同期は済んでいる
     this.load = "ready";
     this.persist({ list: changed, tabs: changedTabs, cursor });
     this.emit();
@@ -527,9 +532,10 @@ export class ShoppingStore implements ShoppingHooks {
   setQuantity(id: string, quantity: number): void {
     this.patch(id, { quantity: Math.min(MAX_QUANTITY, Math.max(1, Math.round(quantity))) });
   }
-  /** 開いているタブの toIndex 番目に置く */
+  /** 同じジャンルの中の toIndex 番目に置く */
   move(id: string, toIndex: number): void {
-    for (const m of planMove(this.open().entries, id, toIndex)) this.patch(m.id, { sortOrder: m.sortOrder });
+    const section = this.getSnapshot().sections.find((s) => s.entries.some((e) => e.id === id));
+    for (const m of planMove(section?.entries ?? [], id, toIndex)) this.patch(m.id, { sortOrder: m.sortOrder });
   }
   /** 行を消す(削除の印)。「元に戻す」は印を外すだけ(並び・個数・チェックも戻る) */
   remove(id: string): UndoHandle | null {
@@ -588,14 +594,10 @@ export class ShoppingStore implements ShoppingHooks {
     const name = raw.trim();
     if (name === "" || name.length > MAX_TAB_NAME) return { ok: false, reason: "empty" };
     if (this.open().tabs.length >= MAX_TABS) return { ok: false, reason: "limit" };
-    this.insertTab(name);
-    return { ok: true };
-  }
-  private insertTab(name: string): string {
     const id = this.newId();
     this.enqueue({ kind: "insert_tab", id, name, at: this.at() });
     this.selectTab(id);
-    return id;
+    return { ok: true };
   }
   private patchTab(id: string, patch: { name?: string; deleted?: boolean }): void {
     const t = this.view().tabs.find((x) => x.id === id);
@@ -607,27 +609,25 @@ export class ShoppingStore implements ShoppingHooks {
     this.patchTab(id, { name });
     return { ok: true };
   }
-  /** タブを消して、左隣を開く。最後の1つなら、先に空の「買い物リスト」を足す(OD-stock-lists-06 A)。行には触れない(元に戻すと行ごと戻る) */
+  /** タブを消して、左隣を開く。最後の1つも消せる(OD-stock-route-06)。行には触れない(元に戻すと行ごと戻る) */
   removeTab(id: string): UndoHandle | null {
     const { tabs } = this.open();
     const index = tabs.findIndex((t) => t.id === id);
     if (index < 0) return null;
-    const spare = tabs.length === 1 ? this.insertTab(DEFAULT_TAB_NAME) : null;
-    if (!spare) this.selectTab(tabs[index === 0 ? 1 : index - 1].id);
+    const next = tabs[index === 0 ? 1 : index - 1];
+    if (next) this.selectTab(next.id);
     this.patchTab(id, { deleted: true });
     return this.undoable(`「${tabs[index].name}」を消しました`, () => {
       this.patchTab(id, { deleted: false });
-      const v = this.view();
-      const unused = spare !== null && !v.list.some((e) => e.tabId === spare && e.deletedAt === null) && !v.tabs.find((t) => t.id === spare)?.memo;
-      if (unused) this.patchTab(spare, { deleted: true });
       this.selectTab(id);
     });
   }
-  setCandidates(items: ItemName[]): void {
-    const same = items.length === this.candidates.length && items.every((x, i) => x.id === this.candidates[i].id && x.name === this.candidates[i].name && x.autoSource === this.candidates[i].autoSource);
-    if (same) return;
+  /** 倉庫の品物の写しと、まとまりの順 */
+  setCatalog(items: ItemName[], groups: GenreGroup[]): void {
+    if (JSON.stringify([items, groups]) === JSON.stringify([this.candidates, this.groups])) return;
     this.candidates = items;
-    this.persist({ candidates: items });
+    this.groups = groups;
+    this.persist({ candidates: items, groups });
     this.emit();
   }
 

@@ -1,11 +1,12 @@
 // 買い物リスト・買い物メモの型(30_architecture.md Interfaces §5)。DB の列との対応は lib/supabase/shopping.ts。
+import type { GenreGroup } from "@/modules/stock/masters";
 import type { RegistrationInput } from "@/modules/stock/registration";
 import type { ItemKind, StockLevel } from "@/modules/stock/types";
 
 /** 発生元(語彙 source)。recipe は将来(ST-L09)で、いまは作らない */
 export type ShoppingSource = "regular" | "low" | "out" | "manual" | "recipe";
 
-/** 最初のタブ・最後の1つを消したあとに残るタブの名前 */
+/** 最初のタブの名前 */
 export const DEFAULT_TAB_NAME = "買い物リスト";
 export const MAX_TABS = 10;
 export const MAX_TAB_NAME = 20;
@@ -68,7 +69,12 @@ export type ItemName = {
   itemKind: ItemKind;
   /** いまボタンで足す理由(切れた・減った・いつもの)。null と無し(前の版の写し)は、足さない */
   autoSource?: "regular" | "low" | "out" | null;
+  /** 食材のジャンル。無し(前の版の写し)は null と同じ */
+  genreId?: string | null;
 };
+
+/** リストの中のまとまり。チェックした行は、ジャンルによらず最後の「チェック済み」に入る(OD-stock-route-04) */
+export type ShoppingSection = { key: string; name: string; entries: ShoppingListEntry[] };
 
 export type ShoppingSnapshot = {
   load: "loading" | "ready" | "error";
@@ -78,6 +84,10 @@ export type ShoppingSnapshot = {
   activeTabId: string | null;
   /** 開いているタブの行(削除の印を除く。並びの値の順) */
   entries: ShoppingListEntry[];
+  /** entries を、ジャンルの順のまとまりに分けたもの(空のまとまりは無い) */
+  sections: ShoppingSection[];
+  /** まとまりの順(食材のジャンル・日用品・その他) */
+  groups: GenreGroup[];
   /** 開いているタブの買い物メモ */
   memo: string;
   candidates: ItemName[];
@@ -102,6 +112,7 @@ export type LocalChange = {
   activeTabId?: string;
   cursor?: string | null;
   candidates?: ItemName[];
+  groups?: GenreGroup[];
   /** seq は store が付ける(写しの最大 + 1) */
   outboxAdd?: OutboxOp[];
   outboxPut?: OutboxOp[];
@@ -109,7 +120,7 @@ export type LocalChange = {
 };
 
 export interface ShoppingLocal {
-  load(): Promise<{ list: ShoppingListEntry[]; tabs: ShoppingTab[]; activeTabId: string | null; outbox: OutboxOp[]; candidates: ItemName[]; cursor: string | null }>;
+  load(): Promise<{ list: ShoppingListEntry[]; tabs: ShoppingTab[]; activeTabId: string | null; outbox: OutboxOp[]; candidates: ItemName[]; groups: GenreGroup[]; cursor: string | null }>;
   commit(change: LocalChange): Promise<void>;
   /** ログアウト(L-19) */
   clear(): Promise<void>;

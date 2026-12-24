@@ -30,9 +30,9 @@ export function upgradeSaved(raw: SavedRaw): { list: ShoppingListEntry[]; tabs: 
     }
     return o as OutboxOp;
   });
-  // 1度は同期しているのにタブの写しが無い = 更新前の版の写し
+  // 1度は同期しているのにタブの写しが無く、更新前の版のデータ(メモの写しか、タブの無い行)がある = 更新前の版の写し。どちらも無ければ、リストが1つも無い世帯
   const tabs: ShoppingTab[] =
-    raw.tabs.length > 0 || raw.cursor === null
+    raw.tabs.length > 0 || raw.cursor === null || (raw.memo === null && olds.length === 0)
       ? raw.tabs
       : [{ id: householdId, householdId, createdAt: EPOCH, updatedAt: EPOCH, name: DEFAULT_TAB_NAME, memo: raw.memo ?? "", deletedAt: null }];
   return { list, tabs, outbox };

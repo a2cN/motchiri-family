@@ -9,9 +9,18 @@ const exactly = (s: string) => new RegExp(`^${s.replace(/[.*+?^${}()|[\]\\]/g, "
 export const rowOf = (page: Page, name: string) => page.locator("li[data-entry]").filter({ has: page.locator("[data-entry-name]", { hasText: exactly(name) }) });
 /** 画面に出ている品物の名前(上から) */
 export const rowNames = (page: Page) => page.locator("[data-entry-name]").allInnerTexts();
+/** 「×1」を押して開く。いつもの・減ったものを足した直後(0.6 秒)と、開いて画面が送られた直後(0.35 秒)は反応しないので、過ぎるまで待つ */
+export async function openRow(page: Page, name: string) {
+  const button = rowOf(page, name).getByRole("button", { name: `${name}の個数` });
+  await button.waitFor();
+  await page.waitForTimeout(650);
+  await button.click();
+  await expect(button).toHaveAttribute("aria-expanded", "true");
+  await page.waitForTimeout(450);
+}
 /** スワイプしない消し方: 「×1」を押して開き、「消す」。行が詰まった直後(0.35 秒)は次の行が反応しないので、過ぎるまで待つ */
 export async function removeRow(page: Page, name: string) {
-  await rowOf(page, name).getByRole("button", { name: `${name}の個数` }).click();
+  await openRow(page, name);
   await rowOf(page, name).getByRole("button", { name: `${name}を消す` }).click();
   await expect(rowOf(page, name)).toHaveCount(0);
   await page.waitForTimeout(400);
@@ -24,6 +33,29 @@ export async function chooseMenu(page: Page, item: string | RegExp) {
 export const tabChip = (page: Page, name: string) => page.getByRole("group", { name: "買い物リストを選ぶ" }).getByRole("button", { name });
 export const checkbox = (page: Page, name: string) => rowOf(page, name).getByRole("checkbox");
 export const memoBox = (page: Page) => page.getByRole("textbox", { name: "買い物メモ" }).filter({ visible: true });
+/** 行を右から左へ、行の幅の ratio だけ動かす(負なら左から右)。release = false なら押したまま */
+export async function swipe(page: Page, name: string, ratio: number, release = true, dy = 0) {
+  await rowOf(page, name).evaluate((el) => el.scrollIntoView({ block: "center" }));
+  const b = (await rowOf(page, name).boundingBox())!;
+  const x = b.x + b.width - 110; // 個数・つまみのボタンの左
+  const y = b.y + b.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x - b.width * ratio, y + dy, { steps: 12 });
+  if (release) await page.mouse.up();
+}
+/** つまみをつかんで、target の行の中央を越えた所まで動かす */
+export async function dragTo(page: Page, name: string, target: string, release = true) {
+  await rowOf(page, name).evaluate((el) => el.scrollIntoView({ block: "center" })); // 下のタブの裏に隠れた行はつかめない
+  const from = (await rowOf(page, name).getByRole("button", { name: `${name}を並べ替える` }).boundingBox())!;
+  const to = (await rowOf(page, target).boundingBox())!;
+  const down = to.y > from.y;
+  await page.mouse.move(from.x + 22, from.y + 22);
+  await page.mouse.down();
+  await page.mouse.move(from.x + 22, to.y + to.height * (down ? 0.9 : 0.1), { steps: 12 });
+  if (release) await page.mouse.up();
+}
+
 const addInput = (page: Page) => page.locator('input[id^="shopping-add-"]:visible');
 const addButton = (page: Page) => page.locator('form:has(input[id^="shopping-add-"]:visible)').getByRole("button", { name: "追加" });
 
@@ -38,6 +70,7 @@ export async function addManual(page: Page, name: string) {
 export async function writeMemo(page: Page, info: TestInfo, text: string) {
   const separate = info.project.name === "iphone-portrait";
   if (separate) {
+    await page.waitForTimeout(400); // 名前のカードが閉じた直後は反応しない
     await page.getByRole("link", { name: /買い物メモ/ }).click();
     await expect(page.locator("h1")).toHaveText("買い物メモ");
   }

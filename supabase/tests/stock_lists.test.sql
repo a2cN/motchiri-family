@@ -117,11 +117,7 @@ select is((select count(*) from public.shopping_tab where deleted_at is null), 1
 update public.shopping_tab set deleted_at = null where id = 'a1000000-0000-4000-8000-0000000000f2';
 select is((select count(*) from public.shopping_tab where deleted_at is null), 2::bigint, 'タブを消す: 印を外すと戻る');
 update public.shopping_tab set deleted_at = now() where id in ('a1000000-0000-4000-8000-0000000000f2', 'aaaaaaaa-0000-4000-8000-00000000000a');
-select results_eq(
-  $$ select name, memo from public.shopping_tab where deleted_at is null $$,
-  $$ values ('買い物リスト', '') $$,
-  'タブを消す: 2人が同時に消してタブが無くなったら、空の「買い物リスト」が1つできる'
-);
+select is((select count(*) from public.shopping_tab where deleted_at is null), 0::bigint, 'タブを消す: 全部消すと、1つも無い状態になる(自動で作らない)');
 update public.shopping_tab set deleted_at = null where id = 'aaaaaaaa-0000-4000-8000-00000000000a';
 insert into public.shopping_tab (id, household_id, name, deleted_at) values ('a1000000-0000-4000-8000-0000000000f3', 'aaaaaaaa-0000-4000-8000-00000000000a', '印つき', now());
 select is((select deleted_at from public.shopping_tab where id = 'a1000000-0000-4000-8000-0000000000f3'), null, 'タブ: insert では削除の印を受け付けない');

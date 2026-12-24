@@ -119,6 +119,7 @@ const shots: Shot[] = [
     prepare: async (page) => {
       await addManual(page, "豆乳");
       await checkbox(page, "牛乳").click();
+      await page.waitForTimeout(400); // 行が動いた直後は反応しない
       await checkbox(page, "豆乳").click();
       await chooseMenu(page, /^在庫に登録/);
     },
@@ -130,6 +131,7 @@ const shots: Shot[] = [
     prepare: async (page) => {
       await addManual(page, "豆乳");
       await checkbox(page, "牛乳").click();
+      await page.waitForTimeout(400); // 行が動いた直後は反応しない
       await checkbox(page, "豆乳").click();
       await chooseMenu(page, /^在庫に登録/);
       await expect(page.locator("h1")).toHaveText("在庫に登録");

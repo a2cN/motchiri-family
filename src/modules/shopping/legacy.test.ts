@@ -36,5 +36,7 @@ describe("upgradeSaved", () => {
     expect(got.tabs).toEqual([tab]);
     expect(got.list).toEqual([row]);
     expect(upgradeSaved({ list: [], tabs: [], memo: null, outbox: [], cursor: null, householdId: "h1" }).tabs).toEqual([]);
+    // リストが1つも無い世帯(更新前の版のデータが何も無い)
+    expect(upgradeSaved({ list: [], tabs: [], memo: null, outbox: [], cursor: "c", householdId: "h1" }).tabs).toEqual([]);
   });
 });

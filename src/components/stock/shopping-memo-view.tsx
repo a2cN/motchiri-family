@@ -1,11 +1,13 @@
 "use client";
 
+import Link from "next/link";
+import { buttonVariants } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { shoppingListHref } from "@/modules/stock/routes";
 import { loadStateBody } from "./bits";
 import { Frame } from "./frame";
-import { MemoSaveNote, NoLocalCopyCard, OFFLINE_BODY, OfflineNote, PendingLine } from "./shopping-bits";
+import { MemoSaveNote, NoListCard, NoLocalCopyCard, OFFLINE_BODY, OfflineNote, PendingLine } from "./shopping-bits";
 import { useShopping } from "./shopping-provider";
 import { useAfterDelay } from "./stock-provider";
 
@@ -31,20 +33,36 @@ export function ShoppingMemoView() {
   const state = loadStateBody({ load, offline: false, noun: "買い物メモ", onRetry: () => store.reload(), className: "mt-4" });
   if (state !== null) return <Frame {...frame}>{state}</Frame>;
 
+  if (activeTabId === null) {
+    return (
+      <Frame {...frame}>
+        <NoListCard
+          className="mt-4"
+          action={
+            <Link href={shoppingListHref()} className={buttonVariants({ className: "w-full no-underline" })}>
+              買い物リストを開く
+            </Link>
+          }
+        />
+      </Frame>
+    );
+  }
+
   return (
     <Frame {...frame}>
       <p className="text-base break-words text-muted-foreground">{tabs.find((t) => t.id === activeTabId)?.name}</p>
+      <MemoSaveNote state={memoSave} className="mt-4" />
+      <Label htmlFor="shopping-memo" className="sr-only">
+        買い物メモ
+      </Label>
+      <Textarea id="shopping-memo" className="mt-2 min-h-[50dvh] rounded-lg" value={memo} maxLength={10_000} onChange={(e) => store.setMemo(e.target.value)} />
+      {/* 電波の知らせは欄の下。出入りしても、打っている欄が動かない */}
       {offline && (
         <OfflineNote className="mt-4" pending={pendingCount}>
           {OFFLINE_BODY}
         </OfflineNote>
       )}
       {!offline && stuck && <PendingLine className="mt-4" count={pendingCount} />}
-      <MemoSaveNote state={memoSave} className="mt-4" />
-      <Label htmlFor="shopping-memo" className="sr-only">
-        買い物メモ
-      </Label>
-      <Textarea id="shopping-memo" className="mt-2 min-h-[50dvh] rounded-lg" value={memo} maxLength={10_000} onChange={(e) => store.setMemo(e.target.value)} />
     </Frame>
   );
 }

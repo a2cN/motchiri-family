@@ -35,11 +35,16 @@ export function ShoppingProvider({ stockStore, children }: { stockStore: StockSt
     store.start();
     stockStore.setShoppingHooks(store);
     const off = store.onFailure((n) => notify(shoppingFailureMessage(n)));
-    // 手入力の候補と「いつもの・減ったものを追加」の中身: 倉庫の store が読み込めたら、品物の名前の写しを渡す(読むだけ。ADR 0004 §1)
+    // 手入力の候補・「いつもの・減ったものを追加」の中身・ジャンルの順: 倉庫の store が読み込めたら、品物の写しを渡す(読むだけ。ADR 0004 §1)
     const feed = () => {
       const snap = stockStore.getSnapshot();
       if (snap.load === "ready") {
-        store.setCandidates(snap.data.items.map((i) => ({ id: i.id, name: i.name, itemKind: i.itemKind, autoSource: restockSource(i, snap.data.stocks) })).sort((a, b) => a.name.localeCompare(b.name, "ja")));
+        store.setCatalog(
+          snap.data.items
+            .map((i) => ({ id: i.id, name: i.name, itemKind: i.itemKind, autoSource: restockSource(i, snap.data.stocks), genreId: i.genreId }))
+            .sort((a, b) => a.name.localeCompare(b.name, "ja")),
+          snap.genreGroups,
+        );
       }
     };
     feed();

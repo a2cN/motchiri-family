@@ -59,7 +59,7 @@ test("一覧: 場所別とジャンル別、期限の印(期限切れ・期限�
   await expect(row(page, "パスタ").getByText("期限 2027/5/11(火)")).toBeVisible();
 
   await page.getByRole("button", { name: "ジャンル別" }).click();
-  await expect(page.getByRole("heading", { level: 2 })).toHaveText(["野菜・果物", "肉", "卵・乳製品", "冷凍食品", "主食(米・パン・麺)", "調味料", "お菓子", "その他"]);
+  await expect(page.getByRole("heading", { level: 2 })).toHaveText(["野菜・果物", "肉", "調味料", "卵・乳製品", "お菓子", "冷凍食品", "主食(米・パン・麺)", "その他"]);
 });
 
 test("期限の印は端末の設定によらず日本時間で数える(米国西海岸の端末でも同じ)", async ({ browser }, info) => {

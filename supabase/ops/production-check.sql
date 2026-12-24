@@ -182,16 +182,21 @@ select "check", ok, detail from (
     (select count(*) from fn where nspname = 'private' and proname in ('item_shopping_sync', 'item_shopping_release', 'shopping_list_before_write', 'shopping_list_check_level', 'seed_shopping_memo', 'shopping_tab_before_write', 'shopping_tab_after_write', 'shopping_memo_to_tab', 'seed_shopping_tab'))::text || ' 関数 / anon 実行 '
       || (select count(*) from fn where proname in ('item_shopping_sync', 'item_shopping_release', 'shopping_list_before_write', 'shopping_list_check_level', 'seed_shopping_memo', 'shopping_tab_before_write', 'shopping_tab_after_write', 'shopping_memo_to_tab', 'seed_shopping_tab') and oid in (select oid from anon_fn_exec))::text || ' 件'
   union all
-  select 26, '買い物リストのタブ: RLS 有効・ポリシー3・trigger 6。どの世帯にも生きているタブがあり、行はすべてタブに入っている',
+  select 26, '買い物リストのタブ: RLS 有効・ポリシー3・trigger 6(タブが1つも無い世帯があってもよい)',
     (select count(*) from tbl where nspname = 'public' and relname = 'shopping_tab' and relrowsecurity) = 1
       and (select count(*) from pg_policies where schemaname = 'public' and tablename = 'shopping_tab') = 3
-      and (select count(*) from pg_trigger as t where not t.tgisinternal and t.tgname in ('household_seed_shopping_tab', 'shopping_tab_before_write', 'shopping_tab_set_updated_at', 'shopping_tab_after_write', 'shopping_tab_broadcast', 'shopping_memo_to_tab')) = 6
-      and not exists (select 1 from public.household as h where not exists (select 1 from public.shopping_tab as t where t.household_id = h.id and t.deleted_at is null)),
+      and (select count(*) from pg_trigger as t where not t.tgisinternal and t.tgname in ('household_seed_shopping_tab', 'shopping_tab_before_write', 'shopping_tab_set_updated_at', 'shopping_tab_after_write', 'shopping_tab_broadcast', 'shopping_memo_to_tab')) = 6,
     (select count(*) from public.shopping_tab where deleted_at is null)::text || ' タブ / 生きている行 ' || (select count(*) from public.shopping_list where deleted_at is null)::text
   union all
   select 27, '自動で載せる trigger が残っていない(stock-lists で外した)',
     (select count(*) from pg_trigger as t where not t.tgisinternal and t.tgname in ('item_stock_shopping_sync', 'shopping_list_resync')) = 0,
     (select count(*) from pg_trigger as t where not t.tgisinternal and t.tgname in ('item_stock_shopping_sync', 'shopping_list_resync'))::text || ' 個'
+  union all
+  select 28, 'ジャンルの並び: 小数の sort_order、「日用品」の場所の行がどの世帯にも1つ、同じ値が無い',
+    (select count(*) from information_schema.columns where table_schema = 'public' and table_name = 'genre' and column_name = 'sort_order' and data_type = 'double precision') = 1
+      and (select count(*) from public.genre where is_supply) = (select count(*) from public.household)
+      and not exists (select 1 from public.genre group by household_id, sort_order having count(*) > 1),
+    (select count(*) from public.genre where is_supply)::text || ' / ' || (select count(*) from public.household)::text
   union all
   select 18, '世帯ごとの初期マスタの件数(ジャンル10・場所4・単位7)',
     (select count(*) from masters where genres < 10 or locations < 4 or units < 7) = 0,

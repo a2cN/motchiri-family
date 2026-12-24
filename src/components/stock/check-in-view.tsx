@@ -49,6 +49,7 @@ function CountCard({
   const kind = item ? item.itemKind : edits.kind;
   const tracking = item ? item.tracking : edits.tracking;
   const food = kind === "food";
+  const withStock = !edits.itemOnly;
   const unit = (item ? item.unitId : edits.unitId) ?? null;
   const unitRow = unit ? lookup.units.find((u) => u.id === unit) : undefined;
   const parsed = parseQuantity(edits.qty, "positive");
@@ -64,6 +65,19 @@ function CountCard({
           </h3>
           {isNew ? <Badge variant="muted">新しい品物</Badge> : !food && <Badge variant="muted">日用品</Badge>}
         </div>
+
+        {/* 数なし(OD-stock-route-11): 新しい品物は品物だけを登録、もうある品物はリストから消すだけ */}
+        <GroupField label={isNew ? "登録するもの" : "在庫の数"}>
+          <ToggleGroup aria-label={`${entry.name}の${isNew ? "登録するもの" : "在庫の数"}`} value={[edits.itemOnly ? "item" : "stock"]} onValueChange={(v) => v[0] && onEdit({ itemOnly: v[0] === "item" })}>
+            <ToggleGroupItem value="stock">{isNew ? "在庫も登録" : "足す"}</ToggleGroupItem>
+            <ToggleGroupItem value="item">{isNew ? "品物だけ" : "足さない"}</ToggleGroupItem>
+          </ToggleGroup>
+          {edits.itemOnly && (
+            <p className="mt-1 text-base text-muted-foreground">
+              {isNew ? "在庫の数は増えません。買い物リストの候補とジャンルに使います。" : "在庫の数は変わりません。リストから消えます。"}
+            </p>
+          )}
+        </GroupField>
 
         {isNew && (
           <>
@@ -83,7 +97,7 @@ function CountCard({
                 <ToggleGroupItem value="supply">日用品</ToggleGroupItem>
               </ToggleGroup>
             </GroupField>
-            <GroupField label="管理のしかた">
+            {withStock && <GroupField label="管理のしかた">
               <ToggleGroup
                 aria-label={`${entry.name}の管理のしかた`}
                 value={[tracking]}
@@ -94,7 +108,7 @@ function CountCard({
                 <ToggleGroupItem value="count">数で管理</ToggleGroupItem>
                 <ToggleGroupItem value="level">残量で管理</ToggleGroupItem>
               </ToggleGroup>
-            </GroupField>
+            </GroupField>}
             {food ? (
               <Field label="ジャンル" htmlFor={`ci-${id}-genre`} error={errors.genre ? "ジャンルを選んでください" : null} errorId={`ci-${id}-genre-err`}>
                 <NativeSelect
@@ -118,7 +132,7 @@ function CountCard({
             ) : (
               <SupplyGenreField id={`ci-${id}-genre`} value={edits.supplyGenre} onChange={(supplyGenre) => onEdit({ supplyGenre })} candidates={supplyGenres(data)} />
             )}
-            {tracking === "count" && (
+            {withStock && tracking === "count" && (
               <div data-unit-group={id}>
                 <GroupField label="単位" error={errors.unit ? "単位を選んでください" : null} errorId={`ci-unit-err-${id}`}>
                   <ToggleGroup aria-label={`${entry.name}の単位`} value={unit ? [unit] : []} onValueChange={(v) => v[0] && onEdit({ unitId: v[0] })}>
@@ -134,7 +148,7 @@ function CountCard({
           </>
         )}
 
-        {tracking === "count" ? (
+        {withStock && (tracking === "count" ? (
           <GroupField label="個数">
             <QtyField
               id={`ci-${id}-qty`}
@@ -166,9 +180,9 @@ function CountCard({
               ))}
             </ToggleGroup>
           </fieldset>
-        )}
+        ))}
 
-        {food && tracking === "count" && (
+        {withStock && food && tracking === "count" && (
           <Field label="期限" htmlFor={`ci-exp-${id}`}>
             <div className="flex items-center gap-2">
               <Input id={`ci-exp-${id}`} type="date" value={edits.expiresOn} onChange={(e) => onEdit({ expiresOn: e.target.value })} />
@@ -179,7 +193,7 @@ function CountCard({
           </Field>
         )}
 
-        {food && (
+        {withStock && food && (
           <GroupField label="場所">
             <ToggleGroup aria-label={`${entry.name}の場所`} value={edits.locationId ? [edits.locationId] : []} onValueChange={(v) => v[0] && onEdit({ locationId: v[0] })}>
               {lookup.locations.map((l) => (
@@ -191,7 +205,7 @@ function CountCard({
           </GroupField>
         )}
 
-        {isNew && <p className="mt-4 text-base text-muted-foreground">補充の目安は品物の編集で変えられます。</p>}
+        {isNew && withStock && <p className="mt-4 text-base text-muted-foreground">補充の目安は品物の編集で変えられます。</p>}
       </Card>
     </li>
   );
@@ -232,8 +246,9 @@ export function CheckInView() {
   const plan = planCheckIn(shopSnap.entries, data);
   const editsOf = (card: CheckInCard): CardEdits & { qtyError?: string | null } => ({ ...initialEdits(card, data, today), ...edits[card.entry.id] });
   const hasChecked = plan.cards.length + plan.levelEntries.length > 0;
-  // 在庫に数を足すカードの数(新しい残量の品物は数えない)
-  const countTotal = plan.cards.filter((c) => (c.kind === "count" ? data.items.find((i) => i.id === c.itemId)?.tracking === "count" : editsOf(c).tracking === "count")).length;
+  // 在庫に数を足すカードの数(新しい残量の品物と、数なしのカードは数えない)
+  const newItems = plan.cards.filter((c) => c.kind === "new" && editsOf(c).itemOnly).length;
+  const countTotal = plan.cards.filter((c) => !editsOf(c).itemOnly && (c.kind === "count" ? data.items.find((i) => i.id === c.itemId)?.tracking === "count" : editsOf(c).tracking === "count")).length;
 
   const edit = (id: string, patch: Edits) => {
     setEdits((prev) => ({ ...prev, [id]: { ...prev[id], ...patch } }));
@@ -249,9 +264,14 @@ export function CheckInView() {
     const submissions: CheckInSubmission[] = [];
     const nextErrors: Record<string, CardErrors> = {};
     const nextEdits = { ...edits };
+    const removeOnly = plan.levelEntries.map((e) => e.id);
     let first: string | null = null;
     for (const card of plan.cards) {
       const e = editsOf(card);
+      if (card.kind === "count" && e.itemOnly) {
+        removeOnly.push(card.entry.id);
+        continue;
+      }
       const r = toRegistrationInput(card, e, data, today);
       if ("errors" in r) {
         nextErrors[card.entry.id] = r.errors;
@@ -275,10 +295,11 @@ export function CheckInView() {
       return;
     }
     busy.current = true;
-    const result = await shop.checkIn({ submissions, levelEntryIds: plan.levelEntries.map((e) => e.id), register: (input) => stock.register(input) });
+    const result = await shop.checkIn({ submissions, levelEntryIds: removeOnly, register: (input) => stock.register(input) });
     busy.current = false;
     if (result.ok) {
-      notify(`${countTotal}件を在庫に登録しました`); // 残量で管理だけのときは「0件…」(承認済みの正典 ab250aa のとおり)
+      // 残量で管理だけのときは「0件…」(承認済みの正典 ab250aa のとおり)
+      notify(countTotal === 0 && newItems > 0 ? `${newItems}件の品物を登録しました` : countTotal === 0 && submissions.length === 0 && removeOnly.length > plan.levelEntries.length ? `${removeOnly.length}件をリストから消しました` : `${countTotal}件を在庫に登録しました`);
       router.push(back);
       return;
     }
@@ -295,7 +316,7 @@ export function CheckInView() {
 
   const bar = hasChecked ? (
     <Button type="button" className="w-full" onClick={() => void confirm()}>
-      {countTotal > 0 ? `${countTotal}件を在庫に登録する` : "リストから消す"}
+      {countTotal > 0 ? `${countTotal}件を在庫に登録する` : newItems > 0 ? `${newItems}件の品物を登録する` : "リストから消す"}
     </Button>
   ) : undefined;
 

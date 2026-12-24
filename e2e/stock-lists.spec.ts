@@ -1,7 +1,7 @@
 import { expect, test, type Locator, type Page, type TestInfo } from "@playwright/test";
 import { findBottomOverlap, findHorizontalOverflow, findSmallInputs, findSmallTapTargets } from "./checks";
 import { sql } from "./db";
-import { addManual, checkbox, chooseMenu, contextOptions, dbEntries, dbEntry, dbMemo, goOffline, goOnline, memoBox, removeRow, rowNames, rowOf, setDbMemo, tabChip, trackWrites, wait, writeMemo } from "./shopping-helpers";
+import { addManual, checkbox, chooseMenu, contextOptions, dbEntries, dbEntry, dbMemo, dragTo, goOffline, goOnline, memoBox, openRow, removeRow, rowNames, rowOf, swipe, tabChip, trackWrites, wait, writeMemo } from "./shopping-helpers";
 import { openShoppingList, resetMasters, resetShopping, seedShopping, seedStock, seedSupplies, shotPath, stockHousehold, stockWho } from "./stock-helpers";
 
 // 買い物リストのタブ・スワイプで消す・並べ替え・個数・まとめて消す(docs/design/stock-lists/)。
@@ -20,6 +20,8 @@ test.beforeEach(async ({}, info) => {
   resetMasters(h);
   resetShopping(h);
   seedStock(h);
+  // 並び・消す・二度押しは、1つのまとまりの中で確かめる(ジャンルごとの分けは stock-route.spec.ts)
+  sql(`update public.item set genre_id = (select id from public.genre where household_id = '${h}' and name = 'その他') where household_id = '${h}' and item_kind = 'food'`);
 });
 
 async function newTab(page: Page, name: string) {
@@ -28,29 +30,6 @@ async function newTab(page: Page, name: string) {
   await page.getByRole("button", { name: "作る" }).click();
   await expect(tabChip(page, name)).toHaveAttribute("aria-pressed", "true");
 }
-/** 行を左から右へ、行の幅の ratio だけ動かす。release = false なら押したまま */
-async function swipe(page: Page, name: string, ratio: number, release = true, dy = 0) {
-  await rowOf(page, name).evaluate((el) => el.scrollIntoView({ block: "center" }));
-  const b = (await rowOf(page, name).boundingBox())!;
-  const x = b.x + 60;
-  const y = b.y + b.height / 2;
-  await page.mouse.move(x, y);
-  await page.mouse.down();
-  await page.mouse.move(x + b.width * ratio, y + dy, { steps: 12 });
-  if (release) await page.mouse.up();
-}
-/** つまみをつかんで、target の行の中央を越えた所まで動かす */
-async function dragTo(page: Page, name: string, target: string, release = true) {
-  await rowOf(page, name).evaluate((el) => el.scrollIntoView({ block: "center" })); // 下のタブの裏に隠れた行はつかめない
-  const from = (await rowOf(page, name).getByRole("button", { name: `${name}を並べ替える` }).boundingBox())!;
-  const to = (await rowOf(page, target).boundingBox())!;
-  const down = to.y > from.y;
-  await page.mouse.move(from.x + 22, from.y + 22);
-  await page.mouse.down();
-  await page.mouse.move(from.x + 22, to.y + to.height * (down ? 0.9 : 0.1), { steps: 12 });
-  if (release) await page.mouse.up();
-}
-
 test("タブ: 足す・切り替える・名前を変える・消す・元に戻す。品物とメモはタブごと。再読み込みしても、開いていたタブが開く", async ({ page }, info) => {
   test.setTimeout(90_000);
   const h = stockHousehold(info, SUITE);
@@ -97,20 +76,14 @@ test("タブ: 足す・切り替える・名前を変える・消す・元に戻
   expect(dbTabs(h).map((t) => t.name)).toEqual(["買い物リスト"]);
 });
 
-test("タブ: 最後の1つを消すと、空の「買い物リスト」が残る。10個で止まる。名前が空なら作らない", async ({ page }, info) => {
-  const h = stockHousehold(info, SUITE);
-  setDbMemo(h, "消える前のメモ");
+test("タブ: 10個で止まる。名前が空なら作らず、理由が出る", async ({ page }, info) => {
   await openShoppingList(page, info, 1, SUITE);
-  const settled = trackWrites(page);
-  await addManual(page, "豆乳");
-  await chooseMenu(page, "「買い物リスト」を消す");
-  await expect.poll(() => tabNames(page)).toEqual(["買い物リスト"]);
-  await expect(page.getByText("「買い物リスト」は空です")).toBeVisible();
-  await settled();
-  expect(dbTabs(h)).toMatchObject([{ name: "買い物リスト", memo: "" }]);
   await page.getByRole("button", { name: "リストを足す" }).click();
   await page.getByRole("button", { name: "作る" }).click();
-  await expect(page.getByLabel("新しいリストの名前")).toBeVisible(); // 空のまま: 作られず、欄が残る
+  await expect(page.getByText("名前を入れてください")).toBeVisible(); // 空のまま: 作られず、欄が残る
+  await expect(page.getByLabel("新しいリストの名前")).toBeFocused();
+  await page.getByLabel("新しいリストの名前").fill("あ");
+  await expect(page.getByText("名前を入れてください")).toHaveCount(0);
   await expect(TAB_LIST(page)).toHaveCount(1);
   await page.getByRole("button", { name: "やめる" }).click();
   for (let i = 2; i <= 10; i++) await newTab(page, `リスト${i}`);
@@ -119,7 +92,7 @@ test("タブ: 最後の1つを消すと、空の「買い物リスト」が残�
   await expect(TAB_LIST(page)).toHaveCount(10);
 });
 
-test("スワイプ: 半分を超えて離すと消えて元に戻せる。途中で離す・縦に動かす・左へ動かすでは消えず、チェックも付かない", async ({ page }, info) => {
+test("スワイプ: 半分を超えて離すと消えて元に戻せる。途中で離す・縦に動かす・左から右へ動かすでは消えず、チェックも付かない", async ({ page }, info) => {
   const h = stockHousehold(info, SUITE);
   seedShopping(h, ["しょうゆ", "卵", "牛乳"]);
   const settled = trackWrites(page);
@@ -130,9 +103,9 @@ test("スワイプ: 半分を超えて離すと消えて元に戻せる。途中
   await expect(rowOf(page, "卵").getByText("消す", { exact: true })).toBeVisible();
   await page.mouse.up();
   await expect(page.locator("[data-swipe-under]")).toHaveCount(0);
-  // 縦・左
+  // 縦・左から右
   await swipe(page, "卵", 0.02, true, 60);
-  await swipe(page, "卵", -0.1);
+  await swipe(page, "卵", -0.6);
   await page.waitForTimeout(400);
   expect(await rowNames(page)).toEqual(["しょうゆ", "卵", "牛乳"]);
   for (const n of ["しょうゆ", "卵", "牛乳"]) await expect(checkbox(page, n)).not.toBeChecked();
@@ -210,10 +183,12 @@ test("二度押しの穴: 「いつもの・減ったものを追加」の2回�
   await pull.evaluate((el) => el.scrollIntoView({ block: "center" }));
   await tapTwice(page, pull, 150);
   await page.waitForTimeout(700);
-  await expect.poll(() => rowNames(page)).toEqual(names);
+  await expect.poll(async () => (await rowNames(page)).toSorted()).toEqual(names.toSorted()); // チェックした行は一番下
   await checkbox(page, names[1]).click(); // 少し待てば効く
   await expect(checkbox(page, names[1])).toBeChecked();
+  await page.waitForTimeout(400);
   await checkbox(page, names[1]).click();
+  await page.waitForTimeout(400);
   await checkbox(page, names[0]).click();
   await settled();
   expect(levels().filter((x) => x.name !== names[0] && x.name !== names[1])).toEqual(before.filter((x) => x.name !== names[0] && x.name !== names[1]));
@@ -285,7 +260,7 @@ test("個数: ×1 を押して 1〜99 で変えられ、保存される。在庫
   await openShoppingList(page, info, 1, SUITE);
   const open = rowOf(page, "牛乳").getByRole("button", { name: /^牛乳の個数/ });
   await expect(open).toHaveText("×1");
-  await open.click();
+  await openRow(page, "牛乳");
   await expect(rowOf(page, "牛乳").getByRole("button", { name: "牛乳を1減らす" })).toHaveAttribute("aria-disabled", "true");
   for (let i = 0; i < 4; i++) await rowOf(page, "牛乳").getByRole("button", { name: "牛乳を1増やす" }).click();
   await rowOf(page, "牛乳").getByRole("button", { name: "牛乳を1減らす" }).click();
@@ -341,12 +316,13 @@ test("買ったものを消す: チェックした行だけが消え、元に戻
   await openShoppingList(page, info, 1, SUITE);
   await expect(page.getByRole("button", { name: /^買ったものを消す/ })).toHaveCount(0);
   await checkbox(page, "しょうゆ").click();
+  await page.waitForTimeout(400); // 行が動いた直後は反応しない
   await checkbox(page, "牛乳").click();
   await page.getByRole("button", { name: "買ったものを消す(2件)" }).click();
   await expect(page.getByText("買ったもの2件を消しました")).toBeVisible();
   await expect.poll(() => rowNames(page)).toEqual(["卵"]);
   await undo(page);
-  await expect.poll(() => rowNames(page)).toEqual(["しょうゆ", "卵", "牛乳"]);
+  await expect.poll(() => rowNames(page)).toEqual(["卵", "しょうゆ", "牛乳"]);
   await expect(checkbox(page, "牛乳")).toBeChecked();
   await page.getByRole("button", { name: "買ったものを消す(2件)" }).click();
   await settled();
@@ -363,7 +339,7 @@ test("2人: タブ・個数・並びが、もう片方に10秒以内に出る。
   const other = await context.newPage();
   await openShoppingList(other, info, 2, SUITE);
   await expect(rowOf(other, "卵")).toBeVisible();
-  await rowOf(page, "卵").getByRole("button", { name: "卵の個数" }).click();
+  await openRow(page, "卵");
   await rowOf(page, "卵").getByRole("button", { name: "卵を1増やす" }).click();
   await expect(rowOf(other, "卵").getByRole("button", { name: "卵の個数 2" })).toBeVisible(wait);
   await dragTo(page, "しょうゆ", "卵");
@@ -444,9 +420,10 @@ test("スクリーンショット: 空・リスト・個数・スワイプ・並
   await newTab(page, "日曜のコストコ");
   await tabChip(page, "買い物リスト").click();
   await writeMemo(page, info, "牛乳は低脂肪\nレジ袋を持っていく");
+  await page.waitForTimeout(400); // 名前のカードが閉じた直後は反応しない
   await checkbox(page, "牛乳").click();
   await shoot(page, info, "list");
-  await rowOf(page, "卵").getByRole("button", { name: "卵の個数" }).click();
+  await openRow(page, "卵");
   await rowOf(page, "卵").getByRole("button", { name: "卵を1増やす" }).click();
   await shoot(page, info, "quantity");
   await rowOf(page, "卵").getByRole("button", { name: "卵の個数" }).click();
@@ -466,7 +443,7 @@ test("スクリーンショット: 空・リスト・個数・スワイプ・並
   await page.screenshot({ path: shotPath(info, "tl-sorting") });
   await page.mouse.up();
   await page.getByRole("button", { name: "このリストの操作" }).click();
-  await expect(page.getByRole("menuitem")).toHaveCount(3);
+  await expect(page.getByRole("menuitem")).toHaveCount(4);
   await page.waitForTimeout(200);
   await page.screenshot({ path: shotPath(info, "tl-menu") });
   expect(await findSmallTapTargets(page)).toEqual([]);

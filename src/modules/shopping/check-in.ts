@@ -2,8 +2,9 @@
 // チェックした行を、品物(itemId、無ければ同じ名前)で分ける: 残量で管理の既存の品物 = 残量はチェックのとき ○ になっているので確定でリストから消すだけ /
 // 数で管理の既存の品物 = カード(個数・食材は期限と場所)/ 品物がまだ無い名前 = 新しい品物のカード。
 import { parseQuantity, type QuantityParse } from "@/modules/stock/quantity";
-import { prefillFromItem, type RegistrationInput } from "@/modules/stock/registration";
+import { itemOnlyInput, prefillFromItem, type RegistrationInput } from "@/modules/stock/registration";
 import { restockColumnsDefault } from "@/modules/stock/restock";
+import { normalizeFreeText } from "@/modules/stock/supply";
 import type { Item, ItemKind, StockData, StockLevel, Tracking } from "@/modules/stock/types";
 import { checkedEntries } from "./list-view";
 import type { CheckInCard, CheckInPlan, ShoppingListEntry } from "./types";
@@ -31,6 +32,8 @@ export const checkInTotal = (plan: CheckInPlan): number => plan.cards.length + p
 
 /** カードの入力(画面の値)。文字の欄は文字のまま持つ */
 export type CardEdits = {
+  /** 在庫の数を増やさない(OD-stock-route-11)。新しい品物は品物だけを登録し、もうある品物はリストから消すだけ */
+  itemOnly: boolean;
   kind: ItemKind;
   tracking: Tracking;
   genreId: string | null;
@@ -44,7 +47,7 @@ export type CardEdits = {
 
 export function initialEdits(card: CheckInCard, data: StockData, today: string): CardEdits {
   const blank: CardEdits = {
-    kind: "food", tracking: "count", genreId: null, supplyGenre: "", unitId: null, qty: "1", stockLevel: "full", expiresOn: "", locationId: null,
+    itemOnly: false, kind: "food", tracking: "count", genreId: null, supplyGenre: "", unitId: null, qty: "1", stockLevel: "full", expiresOn: "", locationId: null,
   };
   if (card.kind === "new") return blank;
   const item = data.items.find((i) => i.id === card.itemId);
@@ -76,6 +79,8 @@ export function toRegistrationInput(
   const tracking = item ? item.tracking : edits.tracking;
   const genreId = item ? item.genreId : kind === "food" ? edits.genreId : null;
   const unitId = item ? item.unitId : tracking === "count" ? edits.unitId : null;
+  const supplyGenre = kind === "supply" ? (item ? item.supplyGenre : normalizeFreeText(edits.supplyGenre)) : null;
+  if (edits.itemOnly) return kind === "food" && genreId === null ? { errors: { genre: true } } : itemOnlyInput({ kind, name, genreId, supplyGenre, today });
   const errors: CardErrors = {};
   if (kind === "food" && genreId === null) errors.genre = true;
   if (tracking === "count" && unitId === null) errors.unit = true;
@@ -89,7 +94,6 @@ export function toRegistrationInput(
   const restock = item
     ? { restockAtCount: item.restockAtCount, restockAtLevel: item.restockAtLevel }
     : restockColumnsDefault(tracking);
-  const supplyGenre = kind === "supply" ? (item ? item.supplyGenre : edits.supplyGenre.trim() === "" ? null : edits.supplyGenre.trim()) : null;
   return {
     kind,
     name,

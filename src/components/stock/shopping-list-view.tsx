@@ -5,21 +5,23 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { candidatesFor, checkedEntries } from "@/modules/shopping/list-view";
-import { MAX_TABS } from "@/modules/shopping/types";
+import { candidatesFor, checkedEntries, itemOf } from "@/modules/shopping/list-view";
+import { MAX_TABS, type ShoppingListEntry } from "@/modules/shopping/types";
+import { itemOnlyInput } from "@/modules/stock/registration";
+import { SUPPLY_GROUP } from "@/modules/stock/masters";
 import { shoppingMemoHref } from "@/modules/stock/routes";
 import type { UndoHandle } from "@/modules/stock/store";
 import { cn } from "cn";
-import { StateCard, loadStateBody, notify } from "./bits";
+import { MSG_OFFLINE, StateCard, loadStateBody, notify } from "./bits";
 import { Card } from "./card";
 import { Frame } from "./frame";
-import { MemoEntryLink, MemoSaveNote, NoLocalCopyCard, OFFLINE_BODY, OfflineNote, PendingLine } from "./shopping-bits";
+import { MemoEntryLink, MemoSaveNote, NoListCard, NoLocalCopyCard, OFFLINE_BODY, OfflineNote, PendingLine } from "./shopping-bits";
 import { useShopping } from "./shopping-provider";
 import { AFTER_REMOVE_MS, ShoppingRows } from "./shopping-rows";
 import { TabMenu, TabNameForm, TabStrip } from "./shopping-tabs";
-import { useAfterDelay } from "./stock-provider";
+import { useAfterDelay, useStock } from "./stock-provider";
 
-// 買い物リストの画面(docs/design/stock-lists/ が正典。余白・入力欄の位置は docs/design/stock-layout/)。
+// 買い物リストの画面(docs/design/stock-route/ と docs/design/stock-lists/ が正典。余白・入力欄の位置は docs/design/stock-layout/)。
 // 見出しの下にタブ。スマホ: 入力欄(スクロールしても上に残る)+ メモの入口 + リスト。iPad 以上: リストの上に入力、右にメモ。
 // 品物・メモ・在庫登録は、開いているタブのもの。
 
@@ -89,7 +91,8 @@ function AddForm({
 
 export function ShoppingListView() {
   const { store, snapshot } = useShopping();
-  const { load, connection, hasLocalCopy, localLoaded, tabs, activeTabId, entries, memo, memoSave, memoWaiting, candidates, autoCount, pendingCount } = snapshot;
+  const { store: stock, snapshot: stockSnap } = useStock();
+  const { load, connection, hasLocalCopy, localLoaded, tabs, activeTabId, entries, sections, groups, memo, memoSave, memoWaiting, candidates, autoCount, pendingCount } = snapshot;
   const offline = connection === "offline";
   const [name, setName] = useState("");
   const [naming, setNaming] = useState<"new" | "rename" | null>(null);
@@ -158,6 +161,24 @@ export function ShoppingListView() {
     setNaming(null);
     undoable(store.removeTab(id));
   };
+  /** 行のジャンル。品物として覚える(在庫は増やさない)。知らない品物は、ここで品物を作る(OD-stock-route-02) */
+  const setGenre = (entry: ShoppingListEntry, key: string) => {
+    const group = groups.find((g) => g.key === key);
+    if (!group) return;
+    const done = () => notify(`${entry.name}を「${group.name}」に入れました`);
+    const item = itemOf(entry, candidates);
+    if (item) {
+      if (group.id === null) return;
+      stock.setItemGenre(item.id, group.id);
+      done();
+      return;
+    }
+    const kind = key === SUPPLY_GROUP.key ? "supply" : "food";
+    done();
+    void stock.register(itemOnlyInput({ kind, name: entry.name, genreId: group.id, supplyGenre: null, today: stockSnap.today })).then((r) => {
+      if (!r.ok) notify(r.reason === "network" ? MSG_OFFLINE : `${entry.name}のジャンルを保存できませんでした`);
+    });
+  };
   const checkedCount = checkedEntries(entries).length;
   const auto = (variant: "default" | "secondary") =>
     autoCount > 0 && (
@@ -166,10 +187,31 @@ export function ShoppingListView() {
       </Button>
     );
 
+  const namingCard = naming && <TabNameForm key={naming === "rename" ? activeTabId : "new"} initial={naming === "rename" ? tabName : null} onSubmit={submitTabName} onCancel={closeNaming} />;
+  // リストが1つも無い(OD-stock-route-06): 入力欄・メモ・⋯ も出さない
+  if (!tab) {
+    return (
+      <Frame {...frame}>
+        {namingCard || (
+          <div onClickCapture={swallow}>
+            <NoListCard
+              className="mt-4 md:w-[calc(50%-0.5rem)]"
+              action={
+                <Button type="button" className="w-full" onClick={() => setNaming("new")}>
+                  リストを作る
+                </Button>
+              }
+            />
+          </div>
+        )}
+      </Frame>
+    );
+  }
+
   return (
     <Frame
       {...frame}
-      headerRight={tab && <TabMenu name={tab.name} checkedCount={checkedCount} onRename={() => setNaming("rename")} onRemove={() => removeTab(tab.id)} />}
+      headerRight={<TabMenu name={tab.name} checkedCount={checkedCount} onRename={() => setNaming("rename")} onRemove={() => removeTab(tab.id)} />}
     >
       <TabStrip
         tabs={tabs}
@@ -180,16 +222,18 @@ export function ShoppingListView() {
         }}
         onNew={() => (tabs.length >= MAX_TABS ? notify(MSG_TAB_LIMIT) : setNaming("new"))}
       />
-      {naming && <TabNameForm key={naming === "rename" ? activeTabId : "new"} initial={naming === "rename" ? tabName : null} onSubmit={submitTabName} onCancel={closeNaming} />}
+      {namingCard}
       <AddForm variant="top" name={name} setName={setName} onAdd={add} candidates={matches} />
-      {offline && (
-        <OfflineNote className="mt-4" pending={pendingCount}>
-          {OFFLINE_BODY}
-        </OfflineNote>
-      )}
-      {!offline && stuck && <PendingLine className="mt-4" count={pendingCount} />}
-      <div onClickCapture={swallow} className="mt-1 md:mt-4 md:grid md:grid-cols-[1fr_17.5rem] md:gap-4 lg:grid-cols-[1fr_20rem]">
+      {/* 下の余白: 通知が出ている間も、最後の行まで送って見られる */}
+      <div onClickCapture={swallow} className="mt-1 pb-20 md:mt-4 md:grid md:grid-cols-[1fr_17.5rem] md:gap-4 lg:grid-cols-[1fr_20rem]">
         <div>
+          {/* 電波の知らせは左の列の中。出入りしても、iPad で打っている右のメモの欄が動かない */}
+          {offline && (
+            <OfflineNote className="mt-3 mb-4 md:mt-0" pending={pendingCount}>
+              {OFFLINE_BODY}
+            </OfflineNote>
+          )}
+          {!offline && stuck && <PendingLine className="mt-3 mb-4 md:mt-0" count={pendingCount} />}
           <MemoEntryLink href={shoppingMemoHref()} title="買い物メモ" body={memo} emptyText="まだ何も書いていません" className="mb-4 md:hidden" />
           {entries.length === 0 && (
             <StateCard title={`「${tabName}」は空です`} className="mb-4" action={auto("default") || undefined}>
@@ -200,7 +244,11 @@ export function ShoppingListView() {
             <AddForm variant="row" name={name} setName={setName} onAdd={add} candidates={matches} />
             <ShoppingRows
               key={activeTabId}
-              entries={entries}
+              sections={sections}
+              items={candidates}
+              groups={groups}
+              offline={offline || stockSnap.connection === "offline" || stockSnap.load !== "ready"}
+              onGenre={setGenre}
               onToggle={(id) => store.toggle(id)}
               onRemove={(id) => undoable(store.remove(id))}
               onQuantity={(id, q) => store.setQuantity(id, q)}

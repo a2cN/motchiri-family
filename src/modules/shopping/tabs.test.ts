@@ -79,37 +79,33 @@ describe("タブ", () => {
     await flush();
     expect(h.server.tabs.get("n1")).toMatchObject({ name: "日曜", deletedAt: null });
   });
-  it("最後の1つを消すと、空の「買い物リスト」が残る。元に戻すと、その空のタブは消える", async () => {
+  it("最後の1つも消せる。リストが1つも無い状態になり、元に戻すと品物とメモごと戻る", async () => {
     const h = await setup({ rows: [["卵", {}]] });
-    h.store.renameTab(H1, "今日");
+    h.store.setMemo("メモ");
+    await h.store.syncNow();
     const undo = h.store.removeTab(H1);
-    expect(h.tabs()).toEqual(["買い物リスト"]);
-    expect(h.names()).toEqual([]);
+    expect(h.tabs()).toEqual([]);
+    expect(h.snap()).toMatchObject({ activeTabId: null, entries: [], sections: [], memo: "" });
+    expect(h.store.removeChecked()).toBeNull();
     await flush();
-    // サーバーでも、生きているタブが無くなる瞬間が無い(足す → 消す の順)
-    const calls = h.server.calls.filter((c) => /Tab:/.test(c));
-    expect(calls.findIndex((c) => c.startsWith("insertTab:"))).toBeLessThan(calls.findIndex((c) => c.includes('"deleted":true')));
+    expect([...h.server.tabs.values()].filter((t) => t.deletedAt === null)).toEqual([]);
     undo?.undo();
-    await flush();
-    expect(h.tabs()).toEqual(["今日"]);
     expect(h.names()).toEqual(["卵"]);
-    expect([...h.server.tabs.values()].filter((t) => t.deletedAt === null).map((t) => t.name)).toEqual(["今日"]);
+    expect(h.snap().memo).toBe("メモ");
   });
-  it("名前の変更を送る前に最後の1つを消しても、足す → 消す の順のまま(まとめて前に寄せない)", async () => {
+  it("リストが1つも無い世帯を初めて開いても、読み込みは終わる。作れば使える", async () => {
     const h = await setup();
-    h.store.setOnline(false);
-    h.store.renameTab(H1, "今日");
     h.store.removeTab(H1);
-    h.store.setOnline(true);
     await flush();
-    expect(h.server.calls.filter((c) => /Tab:/.test(c)).map((c) => c.split(":")[0])).toEqual(["patchTab", "insertTab", "patchTab"]);
-  });
-  it("元に戻す前に、残った空のタブへ書いていたら、そのタブは消さない", async () => {
-    const h = await setup();
-    const undo = h.store.removeTab(H1);
-    h.store.addManual("豆腐");
-    undo?.undo();
-    expect(h.tabs()).toHaveLength(2);
+    const local = new MemoryShoppingLocal();
+    const other = new ShoppingStore(H1, { api: h.server, local, subscribe: () => () => undefined, isOnline: () => true, newId: () => "x1" });
+    live.push(other);
+    other.start();
+    await flush();
+    expect(other.getSnapshot()).toMatchObject({ load: "ready", hasLocalCopy: true, activeTabId: null });
+    other.addTab("今日");
+    other.addManual("卵");
+    expect(other.getSnapshot().entries.map((e) => e.name)).toEqual(["卵"]);
   });
   it("開いていたタブは端末に覚える。相手がそのタブを消したら、先頭のタブが開く", async () => {
     const local = new MemoryShoppingLocal();
@@ -143,7 +139,7 @@ describe("タブ", () => {
 describe("いつもの・減ったものを追加", () => {
   it("足すものは、開いているタブにまだ無いものだけ。切れた・減った・いつもの の順で一番下に入る", async () => {
     const h = await setup({ rows: [["卵", {}], ["しょうゆ", {}]] });
-    h.store.setCandidates([milk, soy, paper, egg]);
+    h.store.setCatalog([milk, soy, paper, egg], []);
     expect(h.snap().autoCount).toBe(2); // しょうゆは同じ名前の手入力がある
     const r = h.store.addAuto();
     expect(r?.label).toBe("2件を追加しました");
@@ -158,7 +154,7 @@ describe("いつもの・減ったものを追加", () => {
   });
   it("2台が電波の無い所で同じ品物を足していたら、後から届いた方は黙って引っ込み、行は1つ", async () => {
     const h = await setup();
-    h.store.setCandidates([milk]);
+    h.store.setCatalog([milk], []);
     h.store.setOnline(false);
     h.store.addAuto();
     h.store.toggle("n1");
@@ -238,5 +234,53 @@ describe("拒まれたメモの文を残す(OD-stock-feedback-13)", () => {
     await flush();
     expect(h.server.tabs.get(H1)?.memo).toBe("大事な文。");
     expect(h.snap()).toMatchObject({ memo: "大事な文。", memoSave: "sent" });
+  });
+});
+
+describe("ジャンルごとのまとまり(stock-route)", () => {
+  const groups = [
+    { key: "g-veg", id: "g-veg", name: "野菜・果物" },
+    { key: "g-dairy", id: "g-dairy", name: "卵・乳製品" },
+    { key: "supply", id: "g-s", name: "日用品" },
+    { key: "other", id: "g-o", name: "その他" },
+  ];
+  const known: ItemName[] = [
+    { id: "i1", name: "牛乳", itemKind: "food", genreId: "g-dairy" },
+    { id: "i2", name: "卵", itemKind: "food", genreId: "g-dairy" },
+    { id: "i3", name: "にんじん", itemKind: "food", genreId: "g-veg" },
+    { id: "i4", name: "洗剤", itemKind: "supply" },
+    { id: "i5", name: "ふきん", itemKind: "food", genreId: "g-o" },
+    { id: "i6", name: "紙皿", itemKind: "food", genreId: null },
+  ];
+  const seen = (h: Awaited<ReturnType<typeof setup>>) => h.snap().sections.map((s) => [s.name, ...s.entries.map((e) => e.name)]);
+  it("並び順どおりに分かれ、知らない品物は「その他」。空のまとまりは出ない", async () => {
+    const h = await setup({ rows: [["洗剤", {}], ["ろうそく", {}], ["牛乳", {}], ["ふきん", {}], ["紙皿", {}], ["卵", {}]] });
+    h.store.setCatalog(known, groups);
+    expect(seen(h)).toEqual([["卵・乳製品", "牛乳", "卵"], ["日用品", "洗剤"], ["その他", "ろうそく", "ふきん", "紙皿"]]);
+    h.store.setCatalog([...known, { id: "i7", name: "ろうそく", itemKind: "supply" }], [groups[2], ...groups.slice(0, 2), groups[3]]);
+    expect(seen(h)).toEqual([["日用品", "洗剤", "ろうそく"], ["卵・乳製品", "牛乳", "卵"], ["その他", "ふきん", "紙皿"]]);
+  });
+  it("チェックした行は一番下の「チェック済み」へ動き、外すと元の場所へ戻る", async () => {
+    const h = await setup({ rows: [["牛乳", {}], ["卵", {}], ["にんじん", {}]] });
+    h.store.setCatalog(known, groups);
+    h.store.toggle("牛乳");
+    expect(seen(h)).toEqual([["野菜・果物", "にんじん"], ["卵・乳製品", "卵"], ["チェック済み", "牛乳"]]);
+    h.store.toggle("牛乳");
+    expect(seen(h)).toEqual([["野菜・果物", "にんじん"], ["卵・乳製品", "牛乳", "卵"]]);
+  });
+  it("並べ替えは同じジャンルの中だけ。ほかのジャンルの行の並びの値は変わらない", async () => {
+    const h = await setup({ rows: [["牛乳", {}], ["にんじん", {}], ["卵", {}]] });
+    h.store.setCatalog(known, groups);
+    h.store.move("卵", 0);
+    expect(seen(h)).toEqual([["野菜・果物", "にんじん"], ["卵・乳製品", "卵", "牛乳"]]);
+    h.store.move("にんじん", 5); // 1つだけのジャンルでは動かない
+    expect(h.snap().entries.find((e) => e.name === "にんじん")?.sortOrder).toBe(2);
+  });
+  it("並び順は端末に覚える。倉庫をまだ読み込んでいない端末では「その他」に入る", async () => {
+    const h = await setup({ rows: [["牛乳", {}], ["にんじん", {}]] });
+    expect(seen(h)).toEqual([["その他", "牛乳", "にんじん"]]);
+    h.store.setCatalog(known, groups);
+    await flush();
+    expect((await h.local.load()).groups).toEqual(groups);
   });
 });

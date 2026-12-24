@@ -3,6 +3,7 @@ import type { RowChange } from "@/lib/supabase/realtime";
 import type { StockFailure, StockResult } from "@/lib/supabase/stock";
 import { genres, item, locations, stock, units } from "./fixtures";
 import { StockStore, type FailureNotice, type ShoppingHooks, type StockApi } from "./store";
+import { itemOnlyInput } from "./registration";
 import type { ShoppingListEntry } from "@/modules/shopping/types";
 import type { Genre, Item, ItemPatch, ItemStock, Location, MasterKind, MasterPatch, NewItem, NewItemStock, NewMasterRow, StockData, StockPatch, Unit } from "./types";
 
@@ -612,6 +613,29 @@ describe("マスタの追加・名前の変更(規則 10・17)", () => {
     await flush();
     expect(h.server.masters.genre.size).toBe(genres.length + 1);
     expect([...h.server.masters.unit.values()].find((u) => u.name === "箱")).toMatchObject({ isCountable: true, sortOrder: 7 });
+  });
+  it("ジャンルの並び順: 動かした行だけを送る。日用品の行も動かせて、食材のジャンルの一覧には出ない", async () => {
+    const h = await setup();
+    h.server.masters.genre.set("sup", { ...genres[0], id: "sup", name: "日用品", sortOrder: 9, isSupply: true });
+    h.store.reload();
+    await flush();
+    const names = () => h.store.getSnapshot().genreGroups.map((g) => g.name);
+    expect(names()).toEqual(["野菜・果物", "肉", "卵・乳製品", "調味料", "日用品", "その他"]);
+    expect(h.store.getSnapshot().data.genres.some((g) => g.name === "日用品")).toBe(false);
+    h.store.moveGenre("sup", 1);
+    h.store.moveGenre("g-season", 0);
+    expect(names()).toEqual(["調味料", "野菜・果物", "日用品", "肉", "卵・乳製品", "その他"]);
+    await flush();
+    expect(h.server.masters.genre.get("sup")).toMatchObject({ sortOrder: 1.5 });
+    expect(h.server.calls.filter((c) => c.startsWith("updateMaster"))).toHaveLength(2);
+    expect(h.notices).toEqual([]);
+  });
+  it("品物だけの登録: 品物を1回だけ送り、在庫は送らない", async () => {
+    const h = await setup();
+    const r = await h.store.register(itemOnlyInput({ kind: "food", name: "油揚げ", genreId: "g-dairy", supplyGenre: null, today: "2026-10-23" }));
+    expect(r).toEqual({ ok: true });
+    expect(h.server.calls.filter((c) => c.startsWith("insert"))).toEqual(["insertItem:油揚げ"]);
+    expect(h.store.getSnapshot().data.stocks).toEqual([]);
   });
   it("空・重複は送らずに返す", async () => {
     const h = await setup();

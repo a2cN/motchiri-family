@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { data, item, stock } from "./fixtures";
-import { checkMasterName, isMasterInUse, nextSortOrder, softReferences, sortMasters } from "./masters";
+import { data, genres, item, stock } from "./fixtures";
+import { checkMasterName, genreGroups, isMasterInUse, newGenreOrder, nextSortOrder, softReferences, sortMasters } from "./masters";
+import type { Genre } from "./types";
 
 describe("isMasterInUse(固い参照だけ。承認済みモックの usedBy と同じ)", () => {
   it("ジャンル: 食材の品物が使っていれば使用中(在庫の有無によらない)", () => {
@@ -62,5 +63,26 @@ describe("名前・並び", () => {
       { sortOrder: 2, createdAt: "a", id: "w" },
     ];
     expect(sortMasters(rows).map((r) => r.id)).toEqual(["y", "w", "x", "z"]);
+  });
+});
+
+describe("買い物リストのまとまりの順(stock-route)", () => {
+  const g = (id: string, name: string, sortOrder: number, isSupply = false): Genre => ({ ...genres[0], id, name, sortOrder, isSupply });
+  it("並び順どおり。日用品の行・「その他」は決まった key になる", () => {
+    const rows = [g("o", "その他", 3), g("s", "日用品", 1.5, true), g("v", "野菜・果物", 1), g("m", "肉", 2)];
+    expect(genreGroups(rows).map((x) => [x.key, x.id])).toEqual([["v", "v"], ["supply", "s"], ["m", "m"], ["other", "o"]]);
+  });
+  it("日用品の行が無ければ「その他」の手前、「その他」が無ければ最後に補う", () => {
+    expect(genreGroups([g("v", "野菜・果物", 1), g("o", "その他", 2)]).map((x) => x.name)).toEqual(["野菜・果物", "日用品", "その他"]);
+    expect(genreGroups([]).map((x) => x.name)).toEqual(["日用品", "その他"]);
+  });
+  it("足すジャンルは「その他」の手前。先頭にあればその前、無ければ最後", () => {
+    expect(newGenreOrder([g("v", "野菜・果物", 1), g("s", "日用品", 2, true), g("o", "その他", 3)])).toBe(2.5);
+    expect(newGenreOrder([g("o", "その他", 3), g("v", "野菜・果物", 4)])).toBe(2);
+    expect(newGenreOrder([g("v", "野菜・果物", 4)])).toBe(5);
+  });
+  it("「日用品」という名前の食材のジャンルは作れない", () => {
+    expect(checkMasterName("genre", "日用品", data())).toEqual({ ok: false, error: "taken" });
+    expect(checkMasterName("location", "日用品", data())).toEqual({ ok: true, name: "日用品" });
   });
 });

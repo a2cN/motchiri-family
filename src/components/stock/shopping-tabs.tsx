@@ -9,7 +9,7 @@ import { Label } from "@/components/ui/label";
 import { toggleVariants } from "@/components/ui/toggle";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { MAX_TAB_NAME, type ShoppingTab } from "@/modules/shopping/types";
-import { checkInHref } from "@/modules/stock/routes";
+import { checkInHref, genreOrderHref } from "@/modules/stock/routes";
 import { cn } from "cn";
 
 // 買い物リストのタブ(docs/design/stock-lists/ OD-stock-lists-01・06)。丸いタブと ＋、名前のカード、右上の ⋯。
@@ -47,19 +47,35 @@ export function TabStrip({ tabs, activeId, onSelect, onNew }: { tabs: ShoppingTa
 /** 新しいリストの名前・名前を変える */
 export function TabNameForm({ initial, onSubmit, onCancel }: { initial: string | null; onSubmit: (name: string) => void; onCancel: () => void }) {
   const [name, setName] = useState(initial ?? "");
+  const [error, setError] = useState(false);
   const isNew = initial === null;
   return (
     <form
       className="card-border mt-3 rounded-lg bg-card p-4"
       onSubmit={(e) => {
         e.preventDefault();
-        onSubmit(name);
+        if (name.trim() === "") {
+          setError(true);
+          document.getElementById("shopping-tab-name")?.focus();
+        } else onSubmit(name);
       }}
     >
       <Label htmlFor="shopping-tab-name" className="mb-1">
         {isNew ? "新しいリストの名前" : "リストの名前"}
       </Label>
-      <Input id="shopping-tab-name" autoFocus value={name} maxLength={MAX_TAB_NAME} autoComplete="off" enterKeyHint="done" onChange={(e) => setName(e.target.value)} />
+      <Input id="shopping-tab-name" autoFocus value={name} maxLength={MAX_TAB_NAME} autoComplete="off" enterKeyHint="done"
+        aria-invalid={error || undefined}
+        aria-describedby={error ? "shopping-tab-name-err" : undefined}
+        onChange={(e) => {
+          setName(e.target.value);
+          setError(false);
+        }}
+      />
+      {error && (
+        <p id="shopping-tab-name-err" className="mt-1 text-base text-destructive">
+          名前を入れてください
+        </p>
+      )}
       <div className="mt-3 flex items-center gap-3">
         <Button type="submit" className="w-24">
           {isNew ? "作る" : "変える"}
@@ -74,7 +90,7 @@ export function TabNameForm({ initial, onSubmit, onCancel }: { initial: string |
 
 const ITEM = "flex min-h-13 w-full cursor-default items-center border-t border-border px-4 text-base break-words outline-none first:border-t-0 data-highlighted:bg-accent";
 
-/** h1 の右の ⋯。在庫に登録(チェックがあるとき)・名前を変える・消す */
+/** h1 の右の ⋯。在庫に登録(チェックがあるとき)・名前を変える・ジャンルの並び順・消す */
 export function TabMenu({ name, checkedCount, onRename, onRemove }: { name: string; checkedCount: number; onRename: () => void; onRemove: () => void }) {
   const router = useRouter();
   const renaming = useRef(false);
@@ -111,6 +127,9 @@ export function TabMenu({ name, checkedCount, onRename, onRemove }: { name: stri
               }}
             >
               「{name}」の名前を変える
+            </Menu.Item>
+            <Menu.Item className={ITEM} onClick={() => router.push(genreOrderHref())}>
+              ジャンルの並び順
             </Menu.Item>
             <Menu.Item className={ITEM} onClick={onRemove}>
               「{name}」を消す

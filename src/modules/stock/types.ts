@@ -8,7 +8,8 @@ export type StockLevel = "full" | "low" | "out";
 type Base = { id: string; householdId: string; createdAt: string; updatedAt: string };
 
 export type Location = Base & { name: string; sortOrder: number };
-export type Genre = Base & { name: string; defaultLocationId: string | null; sortOrder: number };
+/** isSupply は「日用品」のまとまりの場所を表す行(世帯に1つ)。StockData.genres には入れない(食材のジャンルではない) */
+export type Genre = Base & { name: string; defaultLocationId: string | null; sortOrder: number; isSupply?: boolean };
 export type Unit = Base & { name: string; isCountable: boolean; sortOrder: number };
 
 export type Item = Base & {
@@ -53,8 +54,8 @@ export type ItemPatch = Partial<
     | "tracking" | "restockAtCount" | "restockAtLevel" | "supplyGenre" | "note" | "purchasedOn"
   >
 >;
-/** マスタの値の変更。defaultLocationId はジャンルだけ、isCountable は単位だけ */
-export type MasterPatch = Partial<{ name: string; defaultLocationId: string | null; isCountable: boolean }>;
+/** マスタの値の変更。defaultLocationId と sortOrder はジャンルだけ、isCountable は単位だけ */
+export type MasterPatch = Partial<{ name: string; defaultLocationId: string | null; sortOrder: number; isCountable: boolean }>;
 export type MasterKind = "genre" | "location" | "unit";
 /** マスタの新しい行(updatedAt はサーバーが付ける。createdAt は作り直しで元の時刻を入れるときだけ) */
 export type NewGenre = Omit<Genre, "createdAt" | "updatedAt"> & { createdAt?: string };

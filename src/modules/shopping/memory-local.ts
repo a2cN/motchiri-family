@@ -1,4 +1,5 @@
 // ShoppingLocal の記憶の中の実体(part 1 の本番と、単体テストの偽物。part 2 で Dexie に載せ替える。30 Interfaces §6)。
+import type { GenreGroup } from "@/modules/stock/masters";
 import type { ItemName, LocalChange, OutboxOp, ShoppingListEntry, ShoppingLocal, ShoppingTab } from "./types";
 
 export class MemoryShoppingLocal implements ShoppingLocal {
@@ -7,6 +8,7 @@ export class MemoryShoppingLocal implements ShoppingLocal {
   private activeTabId: string | null = null;
   private outbox: OutboxOp[] = [];
   private candidates: ItemName[] = [];
+  private groups: GenreGroup[] = [];
   private cursor: string | null = null;
   /** テスト用: commit の回数 */
   commits = 0;
@@ -18,6 +20,7 @@ export class MemoryShoppingLocal implements ShoppingLocal {
       activeTabId: this.activeTabId,
       outbox: this.outbox.map((o) => ({ ...o })),
       candidates: [...this.candidates],
+      groups: [...this.groups],
       cursor: this.cursor,
     };
   }
@@ -29,6 +32,7 @@ export class MemoryShoppingLocal implements ShoppingLocal {
     if (change.activeTabId !== undefined) this.activeTabId = change.activeTabId;
     if (change.cursor !== undefined) this.cursor = change.cursor;
     if (change.candidates) this.candidates = change.candidates;
+    if (change.groups) this.groups = change.groups;
     const removed = new Set(change.outboxRemove ?? []);
     if (removed.size > 0) this.outbox = this.outbox.filter((o) => !removed.has(o.seq));
     for (const o of change.outboxPut ?? []) this.outbox = this.outbox.map((x) => (x.seq === o.seq ? o : x));
@@ -41,6 +45,7 @@ export class MemoryShoppingLocal implements ShoppingLocal {
     this.activeTabId = null;
     this.outbox = [];
     this.candidates = [];
+    this.groups = [];
     this.cursor = null;
   }
 }

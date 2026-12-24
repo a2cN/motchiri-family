@@ -10,7 +10,7 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { LEVEL_SYMBOL } from "@/modules/stock/levels";
 import { formatQuantity, parseQuantity, stepQuantity } from "@/modules/stock/quantity";
 import {
-  defaultLocationForGenre, prefillFromItem, validateRegistration, type RegistrationInput,
+  defaultLocationForGenre, itemOnlyInput, prefillFromItem, validateRegistration, type RegistrationInput,
 } from "@/modules/stock/registration";
 import { fromRestockUi, toRestockUi } from "@/modules/stock/restock";
 import { kindOfOrigin, parseOriginQuery, stockHref } from "@/modules/stock/routes";
@@ -28,6 +28,8 @@ import { useStock, useStockContext } from "./stock-provider";
 // 品物の登録(docs/design/stock/ + docs/design/stock-supply/ + docs/design/stock-shopping/: 種別「食材 / 日用品」、補充の目安の欄)。
 
 type Form = {
+  /** 「登録するもの」が「品物だけ」(OD-stock-route-10) */
+  itemOnly: boolean;
   kind: ItemKind;
   /** 日用品のジャンル(自由入力)と備考 */
   supplyGenre: string;
@@ -51,13 +53,14 @@ const KIND_LABEL: Record<ItemKind, string> = { food: "食材", supply: "日用�
 /** 管理のしかたの初期値(食材 = 数、日用品 = 残量。OD-stock-uiux-15 A) */
 const defaultTracking = (kind: ItemKind): Tracking => (kind === "food" ? "count" : "level");
 const emptyForm = (today: string, kind: ItemKind = "food"): Form => ({
-  kind, supplyGenre: "", note: "",
+  itemOnly: false, kind, supplyGenre: "", note: "",
   name: "", picked: null, tracking: defaultTracking(kind), qty: "1", unitId: "", level: "full", genreId: "", locationId: "", purchased: today, expires: "",
   restock: defaultRestockForm(defaultTracking(kind)),
 });
 
 function formFromInput(input: RegistrationInput): Form {
   return {
+    itemOnly: input.itemOnly === true,
     kind: input.kind,
     supplyGenre: input.supplyGenre ?? "",
     note: input.note ?? "",
@@ -114,6 +117,7 @@ export function ItemNewView() {
     const p = prefillFromItem(item, data, form.purchased);
     setForm({
       ...emptyForm(today, item.itemKind),
+      itemOnly: form.itemOnly,
       supplyGenre: p.supplyGenre ?? "",
       note: p.note ?? "",
       name: item.name,
@@ -135,6 +139,7 @@ export function ItemNewView() {
   const toInput = (): RegistrationInput => {
     const q = parseQuantity(form.qty, "positive");
     const supply = form.kind === "supply";
+    if (form.itemOnly) return itemOnlyInput({ kind: form.kind, name: form.name, genreId: form.genreId || null, supplyGenre: normalizeFreeText(form.supplyGenre), today });
     return {
       kind: form.kind,
       supplyGenre: supply ? normalizeFreeText(form.supplyGenre) : null,
@@ -172,6 +177,10 @@ export function ItemNewView() {
         e.unit = `${mismatch.itemName}の在庫は「${unit}」で数えています。「${unit}」を選ぶか、在庫を使い切ってから登録してください。`;
         return e;
       }
+    }
+    if (form.itemOnly) {
+      if (form.kind === "food" && form.genreId === "") e.genre = "ジャンルを選んでください";
+      return e;
     }
     if (form.tracking === "count" && form.restock.mode === "count" && restockUiFromForm(form.restock) === null) e.restock = form.restock.error ?? QUANTITY_ERROR.not_positive;
     if (form.kind === "food" && form.genreId === "") e.genre = "ジャンルを選んでください";
@@ -213,7 +222,7 @@ export function ItemNewView() {
     }
     const input = toInput();
     notify(`${input.name}を登録しました`);
-    setForm(emptyForm(today, form.kind));
+    setForm({ ...emptyForm(today, form.kind), itemOnly: form.itemOnly }); // 続けて登録できるように、選んだものは残す
     setQuery("");
     // 保存を待たずに欄を戻す。失敗したら入力を返して「入れ直す」(6秒)
     void store.register(input).then((r) => {
@@ -283,6 +292,21 @@ export function ItemNewView() {
             <ToggleGroupItem value="food">食材</ToggleGroupItem>
             <ToggleGroupItem value="supply">日用品</ToggleGroupItem>
           </ToggleGroup>
+          <GroupField label="登録するもの">
+            <ToggleGroup
+              aria-label="登録するもの"
+              value={[form.itemOnly ? "item" : "stock"]}
+              onValueChange={(v) => {
+                if (!v[0]) return;
+                set({ itemOnly: v[0] === "item" });
+                setErrors({});
+              }}
+            >
+              <ToggleGroupItem value="stock">在庫も登録</ToggleGroupItem>
+              <ToggleGroupItem value="item">品物だけ</ToggleGroupItem>
+            </ToggleGroup>
+            {form.itemOnly && <p className="mt-1 text-base text-muted-foreground">在庫の数は増えません。買い物リストの候補とジャンルに使います。</p>}
+          </GroupField>
         </div>
 
         <div className="mt-4">
@@ -338,79 +362,83 @@ export function ItemNewView() {
             </Card>
           )}
 
-          <div className="mt-4" data-tracking-group="">
-            <GroupField label="管理のしかた" error={errors.tracking} errorId="item-new-tracking-err">
-              <ToggleGroup
-                aria-label="管理のしかた"
-                value={[form.tracking]}
-                onValueChange={(v) => {
-                  if ((v[0] === "count" || v[0] === "level") && v[0] !== form.tracking) {
-                    set({ tracking: v[0], restock: defaultRestockForm(v[0]) });
-                    setErrors((x) => ({ ...x, tracking: undefined, unit: undefined, restock: undefined }));
-                  }
-                }}
-              >
-                <ToggleGroupItem value="count">数で管理</ToggleGroupItem>
-                <ToggleGroupItem value="level">残量で管理</ToggleGroupItem>
-              </ToggleGroup>
-            </GroupField>
-          </div>
-
-          {form.tracking === "count" ? (
+          {!form.itemOnly && (
             <>
-              <div className="mt-4">
-                <GroupField label="個数">
-                  <QtyField
-                    id="item-new-qty"
-                    label="個数"
-                    value={form.qty}
-                    unit={unitName}
-                    steppers={countable}
-                    error={errors.qty}
-                    onChange={(qty) => {
-                      set({ qty });
-                      setErrors((x) => ({ ...x, qty: undefined }));
-                    }}
-                    onBlur={() => {
-                      const r = parseQuantity(form.qty, "positive");
-                      if (r.ok) set({ qty: formatQuantity(r.value) });
-                    }}
-                    onStep={step}
-                  />
-                </GroupField>
-              </div>
-              <div className="mt-4" data-unit-group="">
-                <GroupField label="単位" error={errors.unit} errorId="item-new-unit-err">
+              <div className="mt-4" data-tracking-group="">
+                <GroupField label="管理のしかた" error={errors.tracking} errorId="item-new-tracking-err">
                   <ToggleGroup
-                    aria-label="単位"
-                    value={form.unitId ? [form.unitId] : []}
+                    aria-label="管理のしかた"
+                    value={[form.tracking]}
                     onValueChange={(v) => {
-                      if (v[0]) {
-                        set({ unitId: v[0] });
-                        setErrors((x) => ({ ...x, unit: undefined }));
+                      if ((v[0] === "count" || v[0] === "level") && v[0] !== form.tracking) {
+                        set({ tracking: v[0], restock: defaultRestockForm(v[0]) });
+                        setErrors((x) => ({ ...x, tracking: undefined, unit: undefined, restock: undefined }));
                       }
                     }}
                   >
-                    {lookup.units.map((u) => (
-                      <ToggleGroupItem key={u.id} value={u.id}>
-                        {u.name}
-                      </ToggleGroupItem>
-                    ))}
+                    <ToggleGroupItem value="count">数で管理</ToggleGroupItem>
+                    <ToggleGroupItem value="level">残量で管理</ToggleGroupItem>
                   </ToggleGroup>
                 </GroupField>
               </div>
+
+              {form.tracking === "count" ? (
+                <>
+                  <div className="mt-4">
+                    <GroupField label="個数">
+                      <QtyField
+                        id="item-new-qty"
+                        label="個数"
+                        value={form.qty}
+                        unit={unitName}
+                        steppers={countable}
+                        error={errors.qty}
+                        onChange={(qty) => {
+                          set({ qty });
+                          setErrors((x) => ({ ...x, qty: undefined }));
+                        }}
+                        onBlur={() => {
+                          const r = parseQuantity(form.qty, "positive");
+                          if (r.ok) set({ qty: formatQuantity(r.value) });
+                        }}
+                        onStep={step}
+                      />
+                    </GroupField>
+                  </div>
+                  <div className="mt-4" data-unit-group="">
+                    <GroupField label="単位" error={errors.unit} errorId="item-new-unit-err">
+                      <ToggleGroup
+                        aria-label="単位"
+                        value={form.unitId ? [form.unitId] : []}
+                        onValueChange={(v) => {
+                          if (v[0]) {
+                            set({ unitId: v[0] });
+                            setErrors((x) => ({ ...x, unit: undefined }));
+                          }
+                        }}
+                      >
+                        {lookup.units.map((u) => (
+                          <ToggleGroupItem key={u.id} value={u.id}>
+                            {u.name}
+                          </ToggleGroupItem>
+                        ))}
+                      </ToggleGroup>
+                    </GroupField>
+                  </div>
+                </>
+              ) : (
+                <fieldset className="mt-4">
+                  <legend className="mb-1 text-base font-strong">残量</legend>
+                  <ToggleGroup aria-label="残量" value={[form.level]} onValueChange={(v) => v[0] && set({ level: v[0] as StockLevel })}>
+                    {(["full", "low", "out"] as const).map((l) => (
+                      <ToggleGroupItem key={l} value={l} aria-label={`残量 ${LEVEL_SYMBOL[l]}`}>
+                        {LEVEL_SYMBOL[l]}
+                      </ToggleGroupItem>
+                    ))}
+                  </ToggleGroup>
+                </fieldset>
+              )}
             </>
-          ) : (
-            <fieldset className="mt-4">
-              <legend className="mb-1 text-base font-strong">残量</legend>
-              <ToggleGroup aria-label="残量" value={[form.level]} onValueChange={(v) => v[0] && set({ level: v[0] as StockLevel })}>
-                {(["full", "low", "out"] as const).map((l) => (
-                  <ToggleGroupItem key={l} value={l} aria-label={`残量 ${LEVEL_SYMBOL[l]}`}>
-                    {LEVEL_SYMBOL[l]}
-                  </ToggleGroupItem>
-                ))}
-              </ToggleGroup>
-            </fieldset>
           )}
         </div>
 
@@ -443,37 +471,41 @@ export function ItemNewView() {
           ) : (
             <SupplyGenreField id="item-new-genre" value={form.supplyGenre} onChange={(supplyGenre) => set({ supplyGenre })} candidates={supplyCandidates} />
           )}
-          {form.kind === "food" && (
-            <div className="mt-4">
-              <GroupField label="場所">
-                <ToggleGroup aria-label="場所" value={form.locationId ? [form.locationId] : []} onValueChange={(v) => v[0] && set({ locationId: v[0] })}>
-                  {lookup.locations.map((l) => (
-                    <ToggleGroupItem key={l.id} value={l.id}>
-                      {l.name}
-                    </ToggleGroupItem>
-                  ))}
-                </ToggleGroup>
-              </GroupField>
-            </div>
-          )}
-          <Field label="購入日" htmlFor="item-new-purchased">
-            <Input id="item-new-purchased" type="date" value={form.purchased} onChange={(e) => set({ purchased: e.target.value })} />
-          </Field>
-          {form.kind === "food" && form.tracking === "count" && (
-            <Field label="期限" htmlFor="item-new-expires">
-              <div className="flex items-center gap-2">
-                <Input id="item-new-expires" type="date" value={form.expires} onChange={(e) => set({ expires: e.target.value })} />
-                <Button type="button" variant="ghost" size="text" onClick={() => set({ expires: "" })}>
-                  クリア
-                </Button>
-              </div>
-            </Field>
-          )}
-          <RestockField idPrefix="item-new-restock" tracking={form.tracking} unit={unitName} value={form.restock} onChange={(restock) => set({ restock })} />
-          {form.kind === "supply" && (
-            <Field label="備考" htmlFor="item-new-note">
-              <Textarea id="item-new-note" value={form.note} onChange={(e) => set({ note: e.target.value })} />
-            </Field>
+          {!form.itemOnly && (
+            <>
+              {form.kind === "food" && (
+                <div className="mt-4">
+                  <GroupField label="場所">
+                    <ToggleGroup aria-label="場所" value={form.locationId ? [form.locationId] : []} onValueChange={(v) => v[0] && set({ locationId: v[0] })}>
+                      {lookup.locations.map((l) => (
+                        <ToggleGroupItem key={l.id} value={l.id}>
+                          {l.name}
+                        </ToggleGroupItem>
+                      ))}
+                    </ToggleGroup>
+                  </GroupField>
+                </div>
+              )}
+              <Field label="購入日" htmlFor="item-new-purchased">
+                <Input id="item-new-purchased" type="date" value={form.purchased} onChange={(e) => set({ purchased: e.target.value })} />
+              </Field>
+              {form.kind === "food" && form.tracking === "count" && (
+                <Field label="期限" htmlFor="item-new-expires">
+                  <div className="flex items-center gap-2">
+                    <Input id="item-new-expires" type="date" value={form.expires} onChange={(e) => set({ expires: e.target.value })} />
+                    <Button type="button" variant="ghost" size="text" onClick={() => set({ expires: "" })}>
+                      クリア
+                    </Button>
+                  </div>
+                </Field>
+              )}
+              <RestockField idPrefix="item-new-restock" tracking={form.tracking} unit={unitName} value={form.restock} onChange={(restock) => set({ restock })} />
+              {form.kind === "supply" && (
+                <Field label="備考" htmlFor="item-new-note">
+                  <Textarea id="item-new-note" value={form.note} onChange={(e) => set({ note: e.target.value })} />
+                </Field>
+              )}
+            </>
           )}
         </div>
       </form>

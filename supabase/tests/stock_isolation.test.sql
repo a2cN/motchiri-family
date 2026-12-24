@@ -28,7 +28,7 @@ insert into public.member (user_id, household_id) values
   ('b1000000-0000-4000-8000-000000000003', 'bbbbbbbb-0000-4000-8000-00000000000b');
 
 -- ---- 1 初期マスタ(要件定義 §7) ----
-select is((select count(*) from public.genre where household_id = 'aaaaaaaa-0000-4000-8000-00000000000a'), 10::bigint, '初期マスタ: ジャンル 10');
+select is((select count(*) from public.genre where household_id = 'aaaaaaaa-0000-4000-8000-00000000000a'), 11::bigint, '初期マスタ: ジャンル 10 と「日用品」の場所');
 select is((select count(*) from public.location where household_id = 'aaaaaaaa-0000-4000-8000-00000000000a'), 4::bigint, '初期マスタ: 場所 4');
 select is((select count(*) from public.unit where household_id = 'aaaaaaaa-0000-4000-8000-00000000000a'), 7::bigint, '初期マスタ: 単位 7');
 select results_eq(
@@ -39,8 +39,8 @@ select results_eq(
 select results_eq(
   $$ select g.name, l.name from public.genre as g join public.location as l on l.household_id = g.household_id and l.id = g.default_location_id
      where g.household_id = 'aaaaaaaa-0000-4000-8000-00000000000a' order by g.sort_order $$,
-  $$ values ('野菜・果物', '冷蔵庫'), ('肉', '冷蔵庫'), ('魚', '冷蔵庫'), ('卵・乳製品', '冷蔵庫'), ('冷凍食品', '冷凍庫'),
-            ('主食(米・パン・麺)', '棚'), ('調味料', '棚'), ('飲み物', '棚'), ('お菓子', '棚'), ('その他', '棚') $$,
+  $$ values ('野菜・果物', '冷蔵庫'), ('魚', '冷蔵庫'), ('肉', '冷蔵庫'), ('調味料', '棚'), ('卵・乳製品', '冷蔵庫'), ('お菓子', '棚'),
+            ('冷凍食品', '冷凍庫'), ('主食(米・パン・麺)', '棚'), ('飲み物', '棚'), ('その他', '棚') $$,
   '初期マスタ: ジャンルの順と既定の場所'
 );
 select results_eq(
@@ -53,7 +53,7 @@ select is(
   (select count(*) from public.genre where household_id = 'aaaaaaaa-0000-4000-8000-00000000000a')
   + (select count(*) from public.location where household_id = 'aaaaaaaa-0000-4000-8000-00000000000a')
   + (select count(*) from public.unit where household_id = 'aaaaaaaa-0000-4000-8000-00000000000a'),
-  21::bigint, '初期マスタ: seed_household_masters を2回呼んでも件数が変わらない'
+  22::bigint, '初期マスタ: seed_household_masters を2回呼んでも件数が変わらない'
 );
 
 -- 2 の準備(postgres で入れる)。A1 は A の行、B1 は B の行
@@ -102,7 +102,7 @@ select is(
 select set_config('request.jwt.claims', '{"sub":"a1000000-0000-4000-8000-000000000001","role":"authenticated"}', true);
 set local role authenticated;
 
-select is((select count(*) from public.genre), 10::bigint, 'A1: ジャンルは世帯 A の 10 件だけ');
+select is((select count(*) from public.genre), 11::bigint, 'A1: ジャンルは世帯 A の 11 件だけ');
 select is((select count(*) from public.location), 4::bigint, 'A1: 場所は世帯 A の 4 件だけ');
 select is((select count(*) from public.unit), 7::bigint, 'A1: 単位は世帯 A の 7 件だけ');
 select results_eq($$ select name from public.item $$, $$ values ('テスト品A') $$, 'A1: 品物は世帯 A のものだけ');

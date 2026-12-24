@@ -30,7 +30,7 @@ const base = (r: { id: string; household_id: string; created_at: string; updated
 
 export const toLocation = (r: Row<"location">): Location => ({ ...base(r), name: r.name, sortOrder: r.sort_order });
 export const toGenre = (r: Row<"genre">): Genre => ({
-  ...base(r), name: r.name, defaultLocationId: r.default_location_id, sortOrder: r.sort_order,
+  ...base(r), name: r.name, defaultLocationId: r.default_location_id, sortOrder: r.sort_order, isSupply: r.is_supply,
 });
 export const toUnit = (r: Row<"unit">): Unit => ({ ...base(r), name: r.name, isCountable: r.is_countable, sortOrder: r.sort_order });
 export const toItem = (r: Row<"item">): Item => ({
@@ -313,7 +313,7 @@ export function updateMaster(table: MasterTable, id: string, patch: MasterPatch,
     const name = "name" in patch && patch.name !== undefined ? { name: patch.name } : {};
     const { data, error } =
       table === "genre"
-        ? await db.from("genre").update({ ...name, ...("defaultLocationId" in patch ? { default_location_id: patch.defaultLocationId } : {}) }).eq("id", id).select().abortSignal(signal)
+        ? await db.from("genre").update({ ...name, ...("defaultLocationId" in patch ? { default_location_id: patch.defaultLocationId } : {}), ...(patch.sortOrder !== undefined ? { sort_order: patch.sortOrder } : {}) }).eq("id", id).select().abortSignal(signal)
         : table === "location"
           ? await db.from("location").update(name).eq("id", id).select().abortSignal(signal)
           : await db.from("unit").update({ ...name, ...("isCountable" in patch && patch.isCountable !== undefined ? { is_countable: patch.isCountable } : {}) }).eq("id", id).select().abortSignal(signal);

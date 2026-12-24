@@ -82,6 +82,7 @@ test("同じ行を両方が変える: 後に送った方が勝つ(後勝ち)。�
   await writeMemo(b.page, info, "Bのメモ");
   await checkbox(page, "しょうゆ").click();
   await expect.poll(() => dbEntry(h, "しょうゆ")?.is_checked, wait).toBe(true);
+  await page.waitForTimeout(400); // 行が動いた直後は反応しない
   await checkbox(page, "しょうゆ").click();
   await expect.poll(() => dbEntry(h, "しょうゆ")?.is_checked, wait).toBe(false);
   await writeMemo(page, info, "Aのメモ");

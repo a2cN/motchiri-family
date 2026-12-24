@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { data, item, stock } from "./fixtures";
-import { defaultLocationForGenre, planRegistration, prefillFromItem, validateRegistration, type RegistrationInput } from "./registration";
+import { defaultLocationForGenre, itemOnlyInput, planRegistration, prefillFromItem, validateRegistration, type RegistrationInput } from "./registration";
 
 const ids = { householdId: "h1", itemId: "new-item", stockId: "new-stock" };
 const milk = item("milk", "牛乳", { genreId: "g-dairy", unitId: "u-pack", locationId: "loc-shelf", lastExpiryDays: 7 });
@@ -193,3 +193,30 @@ describe("補充の目安と購入日(3b、R3-9・B1)", () => {
   });
 });
 
+describe("品物だけの登録(stock-route)", () => {
+  const only = (over: Partial<Parameters<typeof itemOnlyInput>[0]> = {}) => itemOnlyInput({ kind: "food", name: " 油揚げ ", genreId: "g-dairy", supplyGenre: null, today: "2026-12-24", ...over });
+  it("新しい食材: 数で管理・個・補充の目安なし。在庫は作らない", () => {
+    expect(planRegistration(only(), data(), ids)).toEqual({
+      newItem: expect.objectContaining({ name: "油揚げ", itemKind: "food", tracking: "count", genreId: "g-dairy", unitId: "u-ko", stockLevel: null, restockAtCount: null, restockAtLevel: null, isRegular: false }),
+    });
+  });
+  it("新しい日用品: ジャンルは空でもよい", () => {
+    const plan = planRegistration(only({ kind: "supply", name: "紙皿" }), data(), ids);
+    expect(plan).toEqual({ newItem: expect.objectContaining({ itemKind: "supply", genreId: null, supplyGenre: null, unitId: "u-ko" }) });
+  });
+  it("もうある品物: ジャンルだけを書き換え、在庫・管理のしかたに触れない", () => {
+    expect(planRegistration(only({ name: "牛乳", genreId: "g-veg" }), data([milk], [stock("s", "milk", 1)]), ids)).toEqual({ itemPatch: { id: "milk", patch: { genreId: "g-veg" } } });
+    expect(planRegistration(only({ name: "牛乳" }), data([milk]), ids)).toEqual({});
+    const wrap = item("wrap", "ラップ", { itemKind: "supply", genreId: null, supplyGenre: "キッチン", tracking: "level", unitId: null, stockLevel: "low" });
+    expect(planRegistration(only({ kind: "supply", name: "ラップ" }), data([wrap]), ids)).toEqual({});
+  });
+  it("誤り: 名前が空・食材のジャンルなし・別の種別に同じ名前", () => {
+    expect(planRegistration(only({ name: " " }), data(), ids)).toEqual({ error: "name_empty" });
+    expect(planRegistration(only({ genreId: null }), data(), ids)).toEqual({ error: "genre_missing" });
+    expect(planRegistration(only({ kind: "supply", name: "牛乳" }), data([milk]), ids)).toMatchObject({ error: "kind_mismatch" });
+  });
+  it("「個」が無ければ、数えられる最初の単位", () => {
+    const d = { ...data(), units: data().units.filter((u) => u.name !== "個") };
+    expect(planRegistration(only(), d, ids)).toMatchObject({ newItem: { unitId: "u-pack" } });
+  });
+});

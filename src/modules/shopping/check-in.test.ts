@@ -64,3 +64,13 @@ describe("toRegistrationInput", () => {
     expect(toRegistrationInput(plan.cards[0], edits, d, TODAY)).toMatchObject({ kind: "supply", genreId: null, supplyGenre: "ごみ", locationId: null, expiresOn: null });
   });
 });
+
+describe("数なし(stock-route)", () => {
+  const card = { kind: "new", entry: entry("c", "油揚げ") } as const;
+  it("新しい品物は、種別とジャンルだけで登録の入力になる。食材のジャンルは要る", () => {
+    const edits = { ...initialEdits(card, d, TODAY), itemOnly: true, qty: "" };
+    expect(toRegistrationInput(card, edits, d, TODAY)).toEqual({ errors: { genre: true } });
+    expect(toRegistrationInput(card, { ...edits, genreId: "g-dairy" }, d, TODAY)).toMatchObject({ itemOnly: true, name: "油揚げ", kind: "food", genreId: "g-dairy", quantity: null });
+    expect(toRegistrationInput(card, { ...edits, kind: "supply", supplyGenre: " 台所 " }, d, TODAY)).toMatchObject({ itemOnly: true, kind: "supply", supplyGenre: "台所" });
+  });
+});
