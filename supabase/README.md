@@ -20,7 +20,7 @@
 
 ```bash
 cd app
-npm run db:start      # Postgres・Auth・PostgREST・API の入口を起動(初回はイメージの取得で数分かかる)
+npm run db:start      # Postgres・Auth・PostgREST・Realtime・API の入口を起動(初回はイメージの取得で数分かかる)
 npm run db:test       # DB のテスト + supabase db advisors
 npm run e2e           # db reset → build → playwright
 npm run db:stop       # 止める(データは消える)
@@ -61,7 +61,7 @@ npm run db:stop       # 止める(データは消える)
 
 途中でエラーが出たら、`production-check.sql` で状態を見て、半分だけ当たっていれば `ops/rollback/` の同じ名前の SQL を実行してから(`if exists` で書いてあるので、何もなくても失敗しない)当て直す。
 
-**`production-check.sql` の読み方**(世帯に結びつける前)
+**`production-check.sql` の読み方**(migration を全部当てたあと。世帯の数だけ、結びつけ(H5)の前とあとで変わる)
 
 | 行 | 期待 |
 |---|---|
@@ -69,12 +69,13 @@ npm run db:stop       # 止める(データは消える)
 | household と member がある | true |
 | RLS の無いテーブル 0 件 | true |
 | anon が権限を持つもの 0 件 | true |
-| authenticated の権限 | `household:SELECT / member:SELECT` |
+| authenticated の権限が一覧のとおり | true(一覧は SQL の中にある。テーブルを足す migration で一緒に直す) |
 | ポリシーの数 | household 1 / member 1 |
 | private.current_household_ids | security definer=true / anon 実行=false |
 | auth.users の数と確認済み | 2 / 2(アカウントが2人で、どちらも確認済み) |
-| 世帯の数・メンバーの数 | 0・0(結びつけの前) |
-| 結びついていない利用者 | 2 の行は結びつけの後に 0 になる(前は `false` でよい) |
+| 世帯の数・メンバーの数 | 0・0(結びつけの前)、1・2(あと) |
+| 結びついていない利用者 | 2(結びつけの前)、0(あと)。`ok` はどちらも true |
+| 倉庫・買い物リストの行(テーブル、ポリシー、trigger、制約、初期マスタ、買い物メモ) | すべて true |
 | (参考)既定の権限・イベントトリガーの数 | 合否に使わない。ローカルの同じ問いの出力と並べて記録する |
 
 ### H5. 2人を世帯に結びつける
@@ -87,7 +88,11 @@ npm run db:stop       # 止める(データは消える)
 
 ### 取り消し
 
-`ops/rollback/<同じ名前>.sql` を SQL Editor で実行する。失うのは世帯とメンバーの行(H5 でいつでも作り直せる)。Auth のアカウントには触れない。取り消したあと `production-check.sql` で、テーブルが無いことを確かめる。業務のテーブルが `household` を参照しているときは、`household` を消せない(そのテーブルの取り消しと組にする)。休止対策のワークフローも同時に無効にする(テーブルが無いと失敗し続ける)。
+**家族が使い始めたあとの本番では、データを失う取り消しをせず、直しの migration を足す。**
+
+取り消すときは、`ops/rollback/<同じ名前>.sql` を SQL Editor で、新しい migration から逆の順に実行する。失うものは migration ごとに違い、各ファイルの先頭に書いてある。倉庫(`stock_food`)と買い物リスト(`stock_shopping`)の取り消しは、入れたデータを消し、戻せない。アプリも、その migration の前の版に戻す。
+
+`auth_household` まで取り消すと、世帯とメンバーの行を失う(H5 でいつでも作り直せる。Auth のアカウントには触れない)。業務のテーブルが `household` を参照している間は消せないので、先にそのテーブルを取り消す。取り消したあと `production-check.sql` で、テーブルが無いことを確かめる。休止対策のワークフローも同時に無効にする(`household` が無いと失敗し続ける)。
 
 ## 休止対策(docs リポジトリのワークフロー)
 
