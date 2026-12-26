@@ -1,7 +1,7 @@
 -- GRANT の見張り。新しいテーブルは、下の一覧に足すまで通らない。
 --  (1) anon は、public・private のどのテーブル・ビュー・シーケンスにも権限を1つも持たない
 --  (2) anon と全員(public)は、public・private の自分たちの関数(拡張機能のものを除く)を実行できない
---  (3) authenticated の権限は、一覧(household・member: SELECT、genre・location・unit・item・item_stock: 4つ、shopping_list: SELECT・INSERT・UPDATE、shopping_memo: SELECT・UPDATE、shopping_tab: SELECT・INSERT・UPDATE)と完全に一致する
+--  (3) authenticated の権限は、一覧(household・member: SELECT、genre・location・unit・item・item_stock・chore・chore_log・note: 4つ、shopping_list: SELECT・INSERT・UPDATE、shopping_memo: SELECT・UPDATE、shopping_tab: SELECT・INSERT・UPDATE)と完全に一致する
 -- 自己テスト: 仮のテーブルへの anon の GRANT は (1) が、一覧に無い truncate は (3) が見つける。
 begin;
 select plan(8);
@@ -55,12 +55,15 @@ select is((select count(*) from pg_temp.anon_executable_functions()), 0::bigint,
 select results_eq(
   $$ select * from pg_temp.authenticated_grants() $$,
   $$ values
+    ('chore:DELETE'), ('chore:INSERT'), ('chore:SELECT'), ('chore:UPDATE'),
+    ('chore_log:DELETE'), ('chore_log:INSERT'), ('chore_log:SELECT'), ('chore_log:UPDATE'),
     ('genre:DELETE'), ('genre:INSERT'), ('genre:SELECT'), ('genre:UPDATE'),
     ('household:SELECT'),
     ('item:DELETE'), ('item:INSERT'), ('item:SELECT'), ('item:UPDATE'),
     ('item_stock:DELETE'), ('item_stock:INSERT'), ('item_stock:SELECT'), ('item_stock:UPDATE'),
     ('location:DELETE'), ('location:INSERT'), ('location:SELECT'), ('location:UPDATE'),
     ('member:SELECT'),
+    ('note:DELETE'), ('note:INSERT'), ('note:SELECT'), ('note:UPDATE'),
     ('shopping_list:INSERT'), ('shopping_list:SELECT'), ('shopping_list:UPDATE'),
     ('shopping_memo:SELECT'), ('shopping_memo:UPDATE'),
     ('shopping_tab:INSERT'), ('shopping_tab:SELECT'), ('shopping_tab:UPDATE'),

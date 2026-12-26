@@ -49,6 +49,9 @@ export function parseShoppingBroadcast(message: BroadcastPayload): ShoppingChang
 type Listener = {
   onStock?: (change: RowChange) => void;
   onShopping?: (change: ShoppingChange) => void;
+  /** ほかのモジュール: 指定した表の知らせをそのまま受け取る */
+  tables?: readonly string[];
+  onTables?: (raw: BroadcastPayload["payload"]) => void;
   onStatus: (status: ChannelStatus) => void;
 };
 type Hub = { listeners: Set<Listener>; last: ChannelStatus; close: () => void };
@@ -65,6 +68,7 @@ function open(householdId: string): Hub {
   const channel = db.channel(`household:${householdId}`, { config: { private: true } });
   channel.on("broadcast", { event: "*" }, (message) => {
     const m = message as BroadcastPayload;
+    for (const l of [...hub.listeners]) if (l.tables?.includes(m.payload?.table ?? "")) l.onTables?.(m.payload);
     const stock = parseBroadcast(m);
     if (stock) for (const l of [...hub.listeners]) l.onStock?.(stock);
     const shopping = stock ? null : parseShoppingBroadcast(m);
@@ -111,4 +115,14 @@ export function subscribeShopping(
   onStatus: (status: ChannelStatus) => void,
 ): () => void {
   return acquire(householdId, { onShopping: onChange, onStatus });
+}
+
+/** 指定した表の知らせを受け取る(倉庫・買い物リスト以外のモジュールが使う) */
+export function subscribeTables(
+  householdId: string,
+  tables: readonly string[],
+  onChange: (raw: BroadcastPayload["payload"]) => void,
+  onStatus: (status: ChannelStatus) => void,
+): () => void {
+  return acquire(householdId, { tables, onTables: onChange, onStatus });
 }

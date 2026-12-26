@@ -27,7 +27,7 @@
 | `npm run db:types` | migration を変えたあと、`src/lib/supabase/database.types.ts` を作り直す |
 | `npm run check:client-secrets` | service_role・秘密のキーが、`src/`・`public/`・`out/`・管理下のファイルに無いことの検査。`npm run build` のあとに実行する |
 | `npm run e2e:install` | Playwright の WebKit を `.playwright-browsers/`(git の管理外)に入れる。初回だけ |
-| `npm run e2e` | ローカルの DB を作り直し(`db reset`)、`build` のあと、`out/` を `basePath` の下で配り、iPad 縦・横と iPhone 縦で、画面、ログイン、倉庫、買い物リスト(オフラインと同期を含む)を検査する。ローカルの Supabase が要る(テストの利用者は `e2e/global-setup.ts` が作る)。スクリーンショットは `e2e-artifacts/screenshots/<機種>/<画面>.png`(`E2E_SCREENSHOT_DIR` で変えられる) |
+| `npm run e2e` | ローカルの DB を作り直し(`db reset`)、`build` のあと、`out/` を `basePath` の下で配り、iPad 縦・横と iPhone 縦で、画面、ログイン、倉庫、買い物リスト(オフラインと同期を含む)、やることと覚書を検査する。ローカルの Supabase が要る(テストの利用者は `e2e/global-setup.ts` が作る)。スクリーンショットは `e2e-artifacts/screenshots/<機種>/<画面>.png`(`E2E_SCREENSHOT_DIR` で変えられる) |
 | `npm run e2e:quality` | 共通の検査(`e2e/quality/`)の自己テストだけを動かす。DB もビルドも要らない。`npm run e2e` でも動く |
 | `npm run pwa-images` | アイコンと起動時の画像を作り直す。トークンか絵柄を変えたときだけ。`npm run e2e:install` と通信が要る |
 | `npm run secrets:scan` | `gitleaks`(別途インストール)で作業ツリーの秘密を検査する |

@@ -6,7 +6,8 @@ import { defineConfig, devices } from "@playwright/test";
 // 入れ方: npm run e2e:install
 process.env.PLAYWRIGHT_BROWSERS_PATH ??= path.resolve(__dirname, ".playwright-browsers");
 
-const PORT = 4173;
+// 並行の worktree で流すときは E2E_PORT を変える(ほかの作業ツリーの out/ を見ないため)
+const PORT = Number(process.env.E2E_PORT ?? 4173);
 const ORIGIN = `http://127.0.0.1:${PORT}`;
 
 // 画面サイズ(30_architecture.md D-09)。家族の機種が分かったら、ここの機種名を変える。
@@ -37,6 +38,7 @@ export default defineConfig({
   // 公開するものと同じ out/ を、basePath の下で配る。out/ は npm run e2e が先に作り直す
   webServer: {
     command: "node scripts/serve-static.mjs",
+    env: { PORT: String(PORT) },
     url: `${ORIGIN}/motchiri-family/`,
     reuseExistingServer: !process.env.CI,
   },

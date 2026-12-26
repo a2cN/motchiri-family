@@ -5,7 +5,53 @@ export type Database = {
   
   "public": {
           Tables: {
-            "genre": {
+            "chore": {
+                  Row: {
+                    "created_at": string,"due_on": string | null,"household_id": string,"id": string,"interval_count": number | null,"interval_unit": string | null,"name": string,"updated_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"due_on"?: string | null,"household_id": string,"id"?: string,"interval_count"?: number | null,"interval_unit"?: string | null,"name": string,"updated_at"?: string
+                  }
+                  Update: {
+                    "created_at"?: string,"due_on"?: string | null,"household_id"?: string,"id"?: string,"interval_count"?: number | null,"interval_unit"?: string | null,"name"?: string,"updated_at"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "chore_household_id_fkey"
+      columns: ["household_id"]
+isOneToOne: false
+      referencedRelation: "household"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"chore_log": {
+                  Row: {
+                    "chore_id": string,"created_at": string,"done_on": string,"household_id": string,"id": string,"updated_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "chore_id": string,"created_at"?: string,"done_on": string,"household_id": string,"id"?: string,"updated_at"?: string
+                  }
+                  Update: {
+                    "chore_id"?: string,"created_at"?: string,"done_on"?: string,"household_id"?: string,"id"?: string,"updated_at"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "chore_log_household_id_chore_id_fkey"
+      columns: ["household_id","chore_id"]
+isOneToOne: false
+      referencedRelation: "chore"
+      referencedColumns: ["household_id","id"]
+    },{
+      foreignKeyName: "chore_log_household_id_fkey"
+      columns: ["household_id"]
+isOneToOne: false
+      referencedRelation: "household"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"genre": {
                   Row: {
                     "created_at": string,"default_location_id": string | null,"household_id": string,"id": string,"is_supply": boolean,"name": string,"sort_order": number,"updated_at": string
                   }
@@ -149,6 +195,26 @@ isOneToOne: false
                   Relationships: [
                     {
       foreignKeyName: "member_household_id_fkey"
+      columns: ["household_id"]
+isOneToOne: false
+      referencedRelation: "household"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"note": {
+                  Row: {
+                    "archived_at": string | null,"body": string,"created_at": string,"household_id": string,"id": string,"title": string,"updated_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "archived_at"?: string | null,"body"?: string,"created_at"?: string,"household_id": string,"id"?: string,"title": string,"updated_at"?: string
+                  }
+                  Update: {
+                    "archived_at"?: string | null,"body"?: string,"created_at"?: string,"household_id"?: string,"id"?: string,"title"?: string,"updated_at"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "note_household_id_fkey"
       columns: ["household_id"]
 isOneToOne: false
       referencedRelation: "household"

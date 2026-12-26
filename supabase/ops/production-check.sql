@@ -83,9 +83,9 @@ select "check", ok, detail from (
     (select count(*) from anon_rel_grants) = 0 and (select count(*) from anon_fn_exec) = 0,
     'テーブル等 ' || (select count(*) from anon_rel_grants)::text || ' 件 / 関数 ' || (select count(*) from anon_fn_exec)::text || ' 件'
   union all
-  select 5, 'authenticated の権限が一覧のとおり(倉庫のテーブル5つ・買い物リストとメモを含む)',
+  select 5, 'authenticated の権限が一覧のとおり(倉庫のテーブル5つ・買い物リストとメモ・やることと覚書を含む)',
     coalesce((select string_agg(relname || ':' || privs, ' / ' order by relname) from authed_privs), '')
-      = 'genre:DELETE,INSERT,SELECT,UPDATE / household:SELECT / item:DELETE,INSERT,SELECT,UPDATE / item_stock:DELETE,INSERT,SELECT,UPDATE / location:DELETE,INSERT,SELECT,UPDATE / member:SELECT / shopping_list:INSERT,SELECT,UPDATE / shopping_memo:SELECT,UPDATE / shopping_tab:INSERT,SELECT,UPDATE / unit:DELETE,INSERT,SELECT,UPDATE',
+      = 'chore:DELETE,INSERT,SELECT,UPDATE / chore_log:DELETE,INSERT,SELECT,UPDATE / genre:DELETE,INSERT,SELECT,UPDATE / household:SELECT / item:DELETE,INSERT,SELECT,UPDATE / item_stock:DELETE,INSERT,SELECT,UPDATE / location:DELETE,INSERT,SELECT,UPDATE / member:SELECT / note:DELETE,INSERT,SELECT,UPDATE / shopping_list:INSERT,SELECT,UPDATE / shopping_memo:SELECT,UPDATE / shopping_tab:INSERT,SELECT,UPDATE / unit:DELETE,INSERT,SELECT,UPDATE',
     coalesce((select string_agg(relname || ':' || privs, ' / ' order by relname) from authed_privs), '(なし)')
   union all
   select 6, 'ポリシーの数(household 1・member 1)',
@@ -197,6 +197,14 @@ select "check", ok, detail from (
       and (select count(*) from public.genre where is_supply) = (select count(*) from public.household)
       and not exists (select 1 from public.genre group by household_id, sort_order having count(*) > 1),
     (select count(*) from public.genre where is_supply)::text || ' / ' || (select count(*) from public.household)::text
+  union all
+  select 29, 'やることと覚書: テーブル3つ・RLS 有効・ポリシー12・trigger 6',
+    (select count(*) from tbl where nspname = 'public' and relname in ('chore', 'chore_log', 'note') and relrowsecurity) = 3
+      and (select count(*) from pg_policies where schemaname = 'public' and tablename in ('chore', 'chore_log', 'note')) = 12
+      and (select count(*) from pg_trigger as t where not t.tgisinternal and t.tgname in ('chore_set_updated_at', 'chore_log_set_updated_at', 'note_set_updated_at', 'chore_broadcast', 'chore_log_broadcast', 'note_broadcast')) = 6,
+    'テーブル ' || (select count(*) from tbl where nspname = 'public' and relname in ('chore', 'chore_log', 'note') and relrowsecurity)::text
+      || ' / ポリシー ' || (select count(*) from pg_policies where schemaname = 'public' and tablename in ('chore', 'chore_log', 'note'))::text
+      || ' / trigger ' || (select count(*) from pg_trigger as t where not t.tgisinternal and t.tgname in ('chore_set_updated_at', 'chore_log_set_updated_at', 'note_set_updated_at', 'chore_broadcast', 'chore_log_broadcast', 'note_broadcast'))::text
   union all
   select 18, '世帯ごとの初期マスタの件数(ジャンル10・場所4・単位7)',
     (select count(*) from masters where genres < 10 or locations < 4 or units < 7) = 0,
