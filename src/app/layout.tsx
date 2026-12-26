@@ -1,18 +1,9 @@
 import type { Metadata, Viewport } from "next";
-import { Zen_Maru_Gothic } from "next/font/google";
 import { ServiceWorker } from "@/components/pwa/service-worker";
 import { AuthGate } from "@/components/auth/auth-gate";
 import { StockProvider } from "@/components/stock/stock-provider";
 import { startupImages } from "@/pwa/startup-images";
 import "./globals.css";
-
-// Web フォントはビルドのときに取り込む(30_architecture.md D-16)。変数名は tokens.css の --font-sans が読む。
-const zenMaruGothic = Zen_Maru_Gothic({
-  weight: ["400", "500", "700"],
-  variable: "--font-zen-maru-gothic",
-  display: "swap",
-  preload: false,
-});
 
 export const metadata: Metadata = {
   title: {
@@ -38,10 +29,10 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="ja" className={zenMaruGothic.variable}>
+    <html lang="ja">
       <body className="flex min-h-dvh flex-col font-sans">
         {/* 状態バーの裏の帯。スクロールした本文が状態バーの文字の下を通らない。z-40: 本文・サイドバー・下の帯(z なし)より上、sonner(z-index 999999999)より下 */}
-        <div aria-hidden="true" data-safe-top-strip="" className="pointer-events-none fixed inset-x-0 top-0 z-40 h-(--safe-top) bg-background" />
+        <div aria-hidden="true" data-safe-top-strip="" className="pointer-events-none fixed inset-x-0 top-0 z-40 h-(--safe-top) bg-inherit" />
         <ServiceWorker />
         {/* 倉庫の store と通知。倉庫の画面と、トップから入るときの待ちだけで働く */}
         <AuthGate>

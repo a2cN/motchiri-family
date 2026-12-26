@@ -39,7 +39,7 @@ export function candidatesFor(query: string, items: readonly ItemName[], max = 4
 }
 
 export const CHECKED_KEY = "checked";
-const CHECKED_NAME = "チェック済み";
+const CHECKED_NAME = "かごに入れた";
 /** 行の品物: 品物の id、無ければ同じ名前 */
 export const itemOf = (entry: ShoppingListEntry, items: readonly ItemName[]): ItemName | undefined =>
   (entry.itemId ? items.find((i) => i.id === entry.itemId) : undefined) ?? items.find((i) => i.name === entry.name);

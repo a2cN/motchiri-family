@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addDays, daysBetween, expiryStatus, formatDay, soonUntil, todayInJst } from "./dates";
+import { dayParts, expiryWord, addDays, daysBetween, expiryStatus, formatDay, soonUntil, todayInJst } from "./dates";
 
 describe("todayInJst", () => {
   it("UTC の 15:00 以降は日本時間では翌日", () => {
@@ -54,5 +54,13 @@ describe("formatDay", () => {
   });
   it("違う年は年を付ける", () => {
     expect(formatDay("2027-05-11", "2026-10-23")).toBe("2027/5/11(火)");
+  });
+});
+
+describe("expiryWord / dayParts", () => {
+  it("期限切れ・今日まで・明日まで・あとN日。間近でなければ空", () => {
+    const today = "2026-12-26"; // 土曜。間近は次の金曜(1/1)まで
+    expect(["2026-12-25", "2026-12-26", "2026-12-27", "2026-12-28", "2027-01-01", "2027-01-02", null].map((d) => expiryWord(d, today))).toEqual(["期限切れ", "今日まで", "明日まで", "あと2日", "あと6日", "", ""]);
+    expect(dayParts("2027-01-04")).toEqual({ day: 4, weekday: "月" });
   });
 });

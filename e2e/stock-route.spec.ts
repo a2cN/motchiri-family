@@ -4,14 +4,14 @@ import { sql } from "./db";
 import { addManual, checkbox, chooseMenu, contextOptions, dbEntries, dragTo, goOffline, goOnline, HOLD_MS, memoBox, removeRow, rowNames, rowOf, swipe, tabChip, trackWrites, wait, writeMemo } from "./shopping-helpers";
 import { openShoppingList, resetMasters, resetShopping, seedShopping, seedStock, seedSupplies, shotPath, stockHousehold } from "./stock-helpers";
 
-// 買い物リストの売り場順(docs/design/stock-route/): ジャンルごとのまとまり・並び順の画面・行のジャンル・チェック済み・リストが1つも無い状態・品物だけの登録。
+// 買い物リストの売り場順(docs/design/stock-route/): ジャンルごとのまとまり・並び順の画面・行のジャンル・かごに入れた・リストが1つも無い状態・品物だけの登録。
 // 世帯は R-<project>。ファイルの中は順に流す。
 test.describe.configure({ mode: "default" });
 const SUITE = "route" as const;
 const isPhone = (i: TestInfo) => i.project.name === "iphone-portrait";
 /** 画面のまとまり: [見出し, 品物…] */
 const groups = (page: Page) =>
-  page.locator("[data-group]").evaluateAll((els) => els.map((el) => [el.querySelector("h2")!.textContent, ...[...el.querySelectorAll("[data-entry-name]")].map((n) => n.textContent)]));
+  page.locator("[data-group]").evaluateAll((els) => els.map((el) => [(el as HTMLElement).dataset.group, ...[...el.querySelectorAll("[data-entry-name]")].map((n) => n.textContent)]));
 const itemRow = (h: string, name: string) =>
   sql(`select i.item_kind, i.tracking, g.name as genre, u.name as unit, i.restock_at_count, (select count(*)::int from public.item_stock s where s.item_id = i.id) as stocks
     from public.item i left join public.genre g on g.id = i.genre_id left join public.unit u on u.id = i.unit_id where i.household_id = '${h}' and i.name = '${name}'`)[0];
@@ -76,7 +76,7 @@ test("ジャンルごとに分かれる。知らない品物は「その他」�
   await expect.poll(async () => (await groups(page)).map((g) => g[0])).toEqual(["野菜・果物", "肉", "卵・乳製品", "冷凍食品", "飲み物", "日用品", "その他"]);
 });
 
-test("チェック: 一番下の「チェック済み」へ滑り、外すと元の場所へ戻る。動いた直後は反応しない。動きを減らす設定では滑らない", async ({ page }, info) => {
+test("チェック: 一番下の「かごに入れた」へ滑り、外すと元の場所へ戻る。動いた直後は反応しない。動きを減らす設定では滑らない", async ({ page }, info) => {
   const h = stockHousehold(info, SUITE);
   seedShopping(h, ["牛乳", "卵", "ほうれん草", "鶏もも肉"]);
   await openShoppingList(page, info, 1, SUITE);
@@ -92,17 +92,17 @@ test("チェック: 一番下の「チェック済み」へ滑り、外すと元
     return n;
   });
   expect(moving).toBeGreaterThan(0);
-  await expect.poll(() => groups(page)).toEqual([...start.slice(1), ["チェック済み", "ほうれん草"]]);
+  await expect.poll(() => groups(page)).toEqual([...start.slice(1), ["かごに入れた", "ほうれん草"]]);
   await settle(page);
   await expect(checkbox(page, "ほうれん草")).toBeChecked();
   await expect(page.getByRole("button", { name: "ほうれん草を並べ替える" })).toHaveCount(0); // つまみは無い
   await checkbox(page, "牛乳").click();
-  await expect.poll(() => groups(page)).toEqual([["肉", "鶏もも肉"], ["卵・乳製品", "卵"], ["チェック済み", "牛乳", "ほうれん草"]]);
+  await expect.poll(() => groups(page)).toEqual([["肉", "鶏もも肉"], ["卵・乳製品", "卵"], ["かごに入れた", "牛乳", "ほうれん草"]]);
   await settle(page);
   // 外す(キーボード): 元の場所へ戻り、フォーカスも残る
   await checkbox(page, "牛乳").focus();
   await page.keyboard.press("Space");
-  await expect.poll(() => groups(page)).toEqual([["肉", "鶏もも肉"], ["卵・乳製品", "牛乳", "卵"], ["チェック済み", "ほうれん草"]]);
+  await expect.poll(() => groups(page)).toEqual([["肉", "鶏もも肉"], ["卵・乳製品", "牛乳", "卵"], ["かごに入れた", "ほうれん草"]]);
   await expect(checkbox(page, "牛乳")).toBeFocused();
   await settle(page);
   await page.emulateMedia({ reducedMotion: "reduce" });
@@ -168,7 +168,8 @@ test("ジャンルの並び順: ⋯ から開き、つまみ・キーで動か�
   await chooseMenu(page, "ジャンルの並び順");
   await expect(page.locator("h1")).toHaveText("ジャンルの並び順");
   const rows = page.locator("li[data-genre]");
-  await expect(rows).toHaveText(["野菜・果物", "魚", "肉", "調味料", "卵・乳製品", "お菓子", "冷凍食品", "主食(米・パン・麺)", "飲み物", "日用品", "その他"]);
+  const order = () => rows.evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.genre));
+  await expect.poll(order).toEqual(["野菜・果物", "魚", "肉", "調味料", "卵・乳製品", "お菓子", "冷凍食品", "主食(米・パン・麺)", "飲み物", "日用品", "その他"]);
   // 日用品を野菜の前へ(つまみ)
   const handle = page.getByRole("button", { name: "日用品を並べ替える" });
   await handle.evaluate((el) => el.scrollIntoView({ block: "center" }));
@@ -180,9 +181,9 @@ test("ジャンルの並び順: ⋯ から開き、つまみ・キーで動か�
   await page.mouse.move(from.x + 22, Math.max(to.y + 4, 100), { steps: 12 });
   await expect.poll(async () => (await rows.first().boundingBox())!.y > (await page.locator('li[data-genre="日用品"]').boundingBox())!.y, wait).toBe(true); // 画面の外なら、端で送られる
   await page.mouse.up();
-  await expect(rows.first()).toHaveText("日用品");
+  await expect(rows.first()).toHaveAttribute("data-genre", "日用品");
   await page.getByRole("button", { name: "その他を並べ替える" }).press("ArrowUp");
-  await expect(rows.nth(9)).toHaveText("その他");
+  await expect(rows.nth(9)).toHaveAttribute("data-genre", "その他");
   await expect.poll(() => genreNames(h).filter((n) => ["日用品", "その他", "飲み物", "野菜・果物"].includes(String(n))), wait).toEqual(["日用品", "野菜・果物", "その他", "飲み物"]);
   await expect.poll(async () => (await groups(other)).map((g) => g[0]), wait).toEqual(["日用品", "野菜・果物", "卵・乳製品", "その他"]);
   // あとで足したジャンルは「その他」の手前。日用品は、食材のジャンルの選択肢・マスタに出ない
@@ -190,9 +191,9 @@ test("ジャンルの並び順: ⋯ から開き、つまみ・キーで動か�
   await page.getByLabel("新しいジャンル").fill("缶詰");
   await page.getByLabel("新しいジャンル").press("Enter");
   await expect.poll(() => genreNames(h).indexOf("缶詰") + 1, wait).toBe(genreNames(h).indexOf("その他"));
-  await expect(page.locator("li", { hasText: "日用品" }).filter({ visible: true }).filter({ hasText: "既定の場所" })).toHaveCount(0);
+  await expect(page.locator("[data-master-row]", { hasText: "日用品" })).toHaveCount(0);
   await page.goto("stock/genre-order/");
-  await expect(rows.first()).toHaveText("日用品");
+  await expect(rows.first()).toHaveAttribute("data-genre", "日用品");
   await goOffline(page);
   await expect(page.getByText("並び順は見られますが、変えられません")).toBeVisible();
   await page.getByRole("button", { name: "その他を並べ替える" }).press("ArrowUp");
@@ -207,7 +208,7 @@ test("リストが1つも無い: 最後の1つを消すと、入力欄・メモ�
   await openShoppingList(page, info, 1, SUITE);
   const other = await second(page, info);
   await writeMemo(page, info, "低脂肪");
-  await chooseMenu(page, "「買い物リスト」を消す");
+  await chooseMenu(page, "リストを消す");
   const none = (p: Page) => p.getByRole("heading", { name: "買い物リストはありません" });
   await expect(none(page)).toBeVisible();
   for (const gone of [page.locator('input[id^="shopping-add-"]'), page.getByRole("button", { name: "このリストの操作" }), page.getByRole("button", { name: "リストを足す" }), page.getByText("買い物メモ")]) await expect(gone).toHaveCount(0);
@@ -219,7 +220,7 @@ test("リストが1つも無い: 最後の1つを消すと、入力欄・メモ�
   await expect(rowOf(other, "牛乳")).toBeVisible(wait);
   // もう一度消して、読み直しても無いまま。メモの画面を直接開いても同じ
   const settled = trackWrites(page);
-  await chooseMenu(page, "「買い物リスト」を消す");
+  await chooseMenu(page, "リストを消す");
   await expect(none(page)).toBeVisible();
   await settled();
   expect(sql(`select count(*)::int as n from public.shopping_tab where household_id = '${h}' and deleted_at is null`)[0].n).toBe(0);
@@ -337,8 +338,9 @@ test("電波が無い所で: チェック・並べ替え・まとまりはその
   await expect.poll(() => groups(page)).toEqual([["卵・乳製品", "牛乳", "卵"], ["その他", "豆腐"]]);
   await openQty(page, "豆腐");
   await expect(rowOf(page, "豆腐").getByText("ジャンルを変えるには、電波が要ります。")).toBeVisible();
+  await settle(page); // 開いた直後は反応しない
   await checkbox(page, "牛乳").click();
-  await expect.poll(() => groups(page)).toEqual([["卵・乳製品", "卵"], ["その他", "豆腐"], ["チェック済み", "牛乳"]]);
+  await expect.poll(() => groups(page)).toEqual([["卵・乳製品", "卵"], ["その他", "豆腐"], ["かごに入れた", "牛乳"]]);
 });
 
 // ---- スクリーンショットと検査 ----
@@ -394,7 +396,7 @@ test("スクリーンショット: まとまり・行のジャンル・スワイ
   await page.getByRole("button", { name: "品物だけ" }).click();
   await shoot(page, info, "item-only");
   await page.goto("stock/shopping-list/");
-  await chooseMenu(page, "「買い物リスト」を消す");
+  await chooseMenu(page, "リストを消す");
   await expect(page.getByText("買い物リストはありません")).toBeVisible();
   await page.waitForTimeout(6500); // 通知が消えるまで
   await shoot(page, info, "none");

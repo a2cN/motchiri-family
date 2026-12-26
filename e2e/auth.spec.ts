@@ -25,7 +25,7 @@ test.describe("未ログインで直接開く", () => {
       // 見つからない画面は、今までどおり 404 で返る(画面の出し分けはブラウザの中)
       expect(response?.status()).toBe(url === "nai/" ? 404 : 200);
       await expectAuthState(page, "signed-out");
-      await expect(page.getByRole("heading", { level: 1 })).toHaveText("ログイン");
+      await expect(page.getByRole("heading", { level: 1 })).toHaveText("もっちりファミリー");
       expect(await page.evaluate(() => (window as unknown as { __readySeen: boolean }).__readySeen)).toBe(false);
       // ログイン画面に、新規登録・パスワードの再設定の入口が無い(PT-02)
       await expect(page.getByRole("link")).toHaveCount(0);
@@ -91,7 +91,7 @@ test("世帯に結びついた利用者: ログイン → 再読み込み → �
   await expect(page.getByRole("status")).toHaveText("ログアウトしました。");
   await page.reload();
   await expectAuthState(page, "signed-out");
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("ログイン");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("もっちりファミリー");
 });
 
 test("ログインしたあと、開いていた URL の画面がそのまま出る", async ({ page }) => {
@@ -102,7 +102,7 @@ test("ログインしたあと、開いていた URL の画面がそのまま出
   await submitLogin(page);
   await expectAuthState(page, "ready");
   await expect(page).toHaveURL(/\/motchiri-family\/stock\/$/);
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("もっちり倉庫");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("食材");
 });
 
 test("世帯に結びついていない利用者: その画面が出て、ログアウトできる", async ({ page }) => {

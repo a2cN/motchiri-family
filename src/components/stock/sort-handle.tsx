@@ -162,10 +162,10 @@ export function SortHandle({ name, onLift, onStep }: { name: string; onLift: (e:
         e.preventDefault();
         onStep(e.key === "ArrowUp" ? -1 : 1);
       }}
-      className="-mr-2.5 inline-flex size-11 shrink-0 cursor-grab touch-pan-y items-center justify-center text-muted-foreground outline-none select-none [-webkit-touch-callout:none] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+      className="-mr-2.5 inline-flex size-11 shrink-0 cursor-grab touch-pan-y items-center justify-center text-input outline-none select-none [-webkit-touch-callout:none] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
     >
-      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
-        <path d="M5 9h14M5 15h14" />
+      <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" aria-hidden="true">
+        <path d="M6 9.5h12M6 14.5h12" />
       </svg>
     </button>
   );

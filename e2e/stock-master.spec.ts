@@ -2,7 +2,9 @@ import { createClient } from "@supabase/supabase-js";
 import { expect, test, type BrowserContextOptions, type Page } from "@playwright/test";
 import { credentials, supabaseApi } from "./auth-helpers";
 import { sql } from "./db";
-import { openStock, resetMasters, row, seedStock, setRegular, stockHousehold } from "./stock-helpers";
+import {
+  openStock, resetMasters, row, seedStock, setRegular, stockHousehold, pickOption, openSub, settingRow,
+} from "./stock-helpers";
 
 // 倉庫 run 2(stock-master)の E2E(30_architecture.md Interfaces §10): マスタ、品物の一覧、品物の編集、いつもの、2人の反映、世帯の分離、オフライン。
 // 世帯は project ごとの M-<project>(マスタを変えるので run 1 の世帯とは別。M-13)。ファイルの中は順に流し、各テストの始めにマスタも初期値に戻す。
@@ -10,7 +12,6 @@ import { openStock, resetMasters, row, seedStock, setRegular, stockHousehold } f
 test.describe.configure({ mode: "serial" });
 const SUITE = "master" as const;
 
-const chip = (page: Page, group: string, text: string) => page.getByRole("group", { name: group }).getByRole("button", { name: text, exact: true }).first();
 const wait = { timeout: 10_000 };
 
 async function goOffline(page: Page) {
@@ -49,32 +50,32 @@ test.beforeEach(async ({}, info) => {
 
 async function openMasters(page: Page, info: Parameters<typeof openStock>[1], who: 1 | 2 = 1) {
   await openStock(page, info, who, SUITE);
-  await page.getByRole("link", { name: "マスタ", exact: true }).click();
+  await openSub(page, "マスタ");
   await expect(page.locator("h1")).toHaveText("マスタ");
 }
 async function openItems(page: Page, info: Parameters<typeof openStock>[1], who: 1 | 2 = 1) {
   await openStock(page, info, who, SUITE);
-  await page.getByRole("link", { name: "品物", exact: true }).click();
+  await openSub(page, "品物");
   await expect(page.locator("h1")).toHaveText("品物の一覧");
 }
 const card = (page: Page, title: string) => page.locator("section", { has: page.getByRole("heading", { level: 2, name: title, exact: true }) });
-const mrow = (page: Page, title: string, name: string) => card(page, title).locator("li", { has: page.getByText(name, { exact: true }) });
+const mrow = (page: Page, title: string, name: string) => card(page, title).locator("[data-master-row]", { has: page.getByText(name, { exact: true }) });
 
 test("ヘッダーの「品物」「マスタ」と「‹ もどる」", async ({ page }, info) => {
   await openStock(page, info, 1, SUITE);
-  await page.getByRole("link", { name: "品物", exact: true }).click();
+  await openSub(page, "品物");
   await expect(page.locator("h1")).toHaveText("品物の一覧");
   await page.getByRole("link", { name: "もどる" }).click();
-  await expect(page.locator("h1")).toHaveText("もっちり倉庫");
-  await page.getByRole("link", { name: "マスタ", exact: true }).click();
+  await expect(page.locator("h1")).toHaveText("食材");
+  await openSub(page, "マスタ");
   await expect(page.locator("h1")).toHaveText("マスタ");
   await page.getByRole("link", { name: "もどる" }).click();
-  await expect(page.locator("h1")).toHaveText("もっちり倉庫");
+  await expect(page.locator("h1")).toHaveText("食材");
   // 品物の編集は来た元へ戻る
   await page.getByRole("link", { name: "ヨーグルトを編集" }).click();
   await expect(page.locator("h1")).toHaveText("品物の編集");
   await page.getByRole("link", { name: "もどる" }).click();
-  await expect(page.locator("h1")).toHaveText("もっちり倉庫");
+  await expect(page.locator("h1")).toHaveText("食材");
 });
 
 test("マスタ: 追加・名前の変更・同じ名前の誤り・空は何も起きない。保存される", async ({ page }, info) => {
@@ -84,7 +85,7 @@ test("マスタ: 追加・名前の変更・同じ名前の誤り・空は何も
 
   await genres.getByLabel("新しいジャンル").fill("  乾物 ");
   await genres.getByRole("button", { name: "追加" }).click();
-  await expect(mrow(page, "ジャンル", "乾物")).toContainText("既定の場所: 未選択"); // 新しいジャンルの既定は未選択
+  await expect(mrow(page, "ジャンル", "乾物")).toContainText("場所なし"); // 新しいジャンルの既定は未選択
   await expect.poll(() => names(h, "genre").at(-2)).toBe("乾物");
   expect(genreDefault(h, "乾物")).toBeNull();
 
@@ -93,7 +94,8 @@ test("マスタ: 追加・名前の変更・同じ名前の誤り・空は何も
   await genres.getByRole("button", { name: "追加" }).click();
   await expect(genres.getByText("同じ名前があります")).toBeVisible();
   await genres.getByLabel("新しいジャンル").fill("   ");
-  await genres.getByRole("button", { name: "追加" }).click();
+  await expect(genres.getByRole("button", { name: "追加" })).toHaveCount(0); // 空のあいだは「追加」を出さない
+  await genres.getByLabel("新しいジャンル").press("Enter");
   expect(names(h, "genre").filter((n) => n === "乾物")).toHaveLength(1);
   await expect(genres.getByText("同じ名前があります")).toBeHidden();
 
@@ -126,11 +128,9 @@ test("マスタ: 使用中は削除が出ない。使っていない値は削除
   const h = stockHousehold(info, SUITE);
   await openMasters(page, info);
   // 使用中(肉は食材の品物が使う)には削除が無く、使っていない魚には削除がある
-  await expect(mrow(page, "ジャンル", "肉")).toContainText("使用中");
   await expect(page.getByRole("button", { name: "肉を削除" })).toHaveCount(0);
-  await expect(mrow(page, "場所", "棚")).toContainText("使用中"); // 在庫と残量で管理の品物が使う
-  await expect(mrow(page, "単位", "パック")).toContainText("使用中");
-  await expect(mrow(page, "ジャンル", "魚")).not.toContainText("使用中");
+  await expect(page.getByRole("button", { name: "棚を削除" })).toHaveCount(0); // 在庫と残量で管理の品物が使う
+  await expect(page.getByRole("button", { name: "パックを削除" })).toHaveCount(0);
 
   await page.getByRole("button", { name: "魚を削除" }).click();
   await expect(page.getByText("魚を削除しました")).toBeVisible();
@@ -149,7 +149,7 @@ test("マスタ: 使用中は削除が出ない。使っていない値は削除
   await expect(mrow(page, "ジャンル", "魚")).toHaveCount(0);
 });
 
-test("マスタ: 既定の場所に使われていた場所を消すと「既定の場所: 未選択」になり、元に戻すと戻る", async ({ page }, info) => {
+test("マスタ: 既定の場所に使われていた場所を消すと「場所なし」になり、元に戻すと戻る", async ({ page }, info) => {
   const h = stockHousehold(info, SUITE);
   await openMasters(page, info);
   await card(page, "場所").getByLabel("新しい場所").fill("パントリー");
@@ -157,21 +157,20 @@ test("マスタ: 既定の場所に使われていた場所を消すと「既定
   await expect(mrow(page, "場所", "パントリー")).toBeVisible();
   // 飲み物の既定の場所をパントリーにする
   await page.getByRole("button", { name: "飲み物を変更" }).click();
-  await page.getByRole("group", { name: "飲み物の既定の場所" }).getByRole("button", { name: "パントリー" }).click();
+  await pickOption(page, "飲み物の既定の場所", "パントリー");
   await page.getByRole("button", { name: "保存" }).click();
-  await expect(mrow(page, "ジャンル", "飲み物")).toContainText("既定の場所: パントリー");
+  await expect(mrow(page, "ジャンル", "飲み物")).toContainText("パントリー");
   await expect.poll(() => genreDefault(h, "飲み物")).toBe("パントリー");
   // パントリーは使用中ではない(既定の場所だけ)ので削除でき、消すと未選択
-  await expect(mrow(page, "場所", "パントリー")).not.toContainText("使用中");
   await page.getByRole("button", { name: "パントリーを削除" }).click();
   await expect(page.getByText("パントリーを削除しました")).toBeVisible();
-  await expect(mrow(page, "ジャンル", "飲み物")).toContainText("既定の場所: 未選択");
+  await expect(mrow(page, "ジャンル", "飲み物")).toContainText("場所なし");
   await expect.poll(() => genreDefault(h, "飲み物")).toBeNull();
   await page.getByRole("button", { name: "元に戻す" }).click();
-  await expect(mrow(page, "ジャンル", "飲み物")).toContainText("既定の場所: パントリー");
+  await expect(mrow(page, "ジャンル", "飲み物")).toContainText("パントリー");
   await expect.poll(() => genreDefault(h, "飲み物")).toBe("パントリー");
   await page.reload();
-  await expect(mrow(page, "ジャンル", "飲み物")).toContainText("既定の場所: パントリー");
+  await expect(mrow(page, "ジャンル", "飲み物")).toContainText("パントリー");
 });
 
 test("マスタ: 「±で数える」を切り替えると、食材の在庫に ± が出る・消える", async ({ page }, info) => {
@@ -179,15 +178,15 @@ test("マスタ: 「±で数える」を切り替えると、食材の在庫に 
   await openMasters(page, info);
   await expect(mrow(page, "単位", "g")).toContainText("打ち込む");
   await page.getByRole("button", { name: "gを変更" }).click();
-  await page.getByRole("button", { name: "gを±で数える" }).click();
+  await page.getByRole("switch", { name: "gを±で数える" }).click();
   await page.getByRole("button", { name: "保存" }).click();
   await expect(mrow(page, "単位", "g")).toContainText("±で数える");
   await expect.poll(() => unitCountable(h, "g")).toBe(true);
   await page.getByRole("link", { name: "もどる" }).click();
   await expect(page.getByRole("button", { name: "豚こま肉を1増やす" })).toBeVisible();
-  await page.getByRole("link", { name: "マスタ", exact: true }).click();
+  await openSub(page, "マスタ");
   await page.getByRole("button", { name: "gを変更" }).click();
-  await page.getByRole("button", { name: "gを±で数える" }).click();
+  await page.getByRole("switch", { name: "gを±で数える" }).click();
   await page.getByRole("button", { name: "保存" }).click();
   await expect.poll(() => unitCountable(h, "g")).toBe(false);
   await page.getByRole("link", { name: "もどる" }).click();
@@ -252,17 +251,17 @@ test("品物の編集: 名前・ジャンル・単位・いつもの。保存さ
   // 単位: 在庫の数は 200 のまま、単位の表示だけ変わる
   expect(dbStocks(h, "豚こま切れ肉")[0].quantity).toBe(200);
   await expect(page.getByLabel("豚こま切れ肉の数", { exact: true })).toHaveValue("200");
-  await chip(page, "単位", "個").click();
+  await pickOption(page, "単位", "個");
   await expect.poll(() => dbItem(h, "豚こま切れ肉")?.unit).toBe("個");
   expect(dbStocks(h, "豚こま切れ肉")[0].quantity).toBe(200);
   // いつもの
-  await page.getByRole("checkbox").click();
+  await page.getByRole("switch", { name: "いつもの" }).click();
   await expect.poll(() => dbItem(h, "豚こま切れ肉")?.is_regular).toBe(true);
   await page.reload();
   await expect(page.locator("#edit-name")).toHaveValue("豚こま切れ肉");
-  await expect(page.getByRole("checkbox")).toBeChecked();
+  await expect(page.getByRole("switch", { name: "いつもの" })).toBeChecked();
   await page.getByRole("link", { name: "もどる" }).click();
-  await expect(card(page, "冷蔵庫").locator("li", { hasText: "豚こま切れ肉" }).locator("span.tabular-nums")).toHaveText("200個");
+  await expect(row(page, "豚こま切れ肉").locator("[data-quantity]")).toHaveText("200個");
 });
 
 test("品物の編集: 管理のしかたを数 → 残量 → 数に変え、元に戻すと在庫の id と値まで戻る", async ({ page }, info) => {
@@ -271,26 +270,26 @@ test("品物の編集: 管理のしかたを数 → 残量 → 数に変え、�
   await page.getByRole("link", { name: "牛乳を編集" }).first().click();
   const before = dbStocks(h, "牛乳");
   expect(before).toHaveLength(2);
-  await page.getByRole("button", { name: "残量で管理に変える" }).click();
+  await settingRow(page, "管理のしかた").click();
   await expect(page.getByText("在庫 2件(合計 2 本)は消えて、残量になります。")).toBeVisible();
   await page.getByRole("group", { name: "変えたあとの残量" }).getByRole("button", { name: "残量 △" }).click();
   await page.getByRole("button", { name: "変える" }).click();
   await expect(page.getByText("牛乳を残量で管理に変えました")).toBeVisible();
-  await expect(page.getByText("いまは 残量で管理")).toBeVisible();
+  await expect(settingRow(page, "管理のしかた", "残量で管理")).toBeVisible();
   await expect.poll(() => dbItem(h, "牛乳")).toMatchObject({ tracking: "level", stock_level: "low", restock_at_count: null, restock_at_level: "low", unit: "本" });
   expect(dbStocks(h, "牛乳")).toHaveLength(0);
   await page.getByRole("button", { name: "元に戻す" }).click();
-  await expect(page.getByText("いまは 数で管理")).toBeVisible();
+  await expect(settingRow(page, "管理のしかた", "数で管理")).toBeVisible();
   await expect.poll(() => dbStocks(h, "牛乳")).toEqual(before);
   expect(dbItem(h, "牛乳")).toMatchObject({ tracking: "count", stock_level: null, restock_at_level: null });
 
   // 残量 → 数: 単位が未選択なら誤り。選んで、個数 1 の在庫ができる
   await page.goto("stock/");
   await page.getByRole("link", { name: "しょうゆを編集" }).click();
-  await page.getByRole("button", { name: "数で管理に変える" }).click();
+  await settingRow(page, "管理のしかた").click();
   await page.getByRole("button", { name: "変える" }).click();
   await expect(page.getByText("単位を選んでください")).toBeVisible();
-  await page.getByRole("group", { name: "パネルの単位" }).getByRole("button", { name: "本", exact: true }).click();
+  await pickOption(page, "パネルの単位", "本");
   await page.locator("#edit-panel-qty").fill("2.5");
   await page.getByRole("button", { name: "変える" }).click();
   await expect(page.getByText("しょうゆを数で管理に変えました")).toBeVisible();
@@ -300,7 +299,7 @@ test("品物の編集: 管理のしかたを数 → 残量 → 数に変え、�
   await expect.poll(() => dbItem(h, "しょうゆ")).toMatchObject({ tracking: "level", stock_level: "low" });
   expect(dbStocks(h, "しょうゆ")).toHaveLength(0);
   await page.reload();
-  await expect(page.getByText("いまは 残量で管理")).toBeVisible();
+  await expect(settingRow(page, "管理のしかた", "残量で管理")).toBeVisible();
 });
 
 test("品物の編集: 品物を削除すると来た元の画面へ戻り、元に戻せる(一覧からも品物の一覧からも)", async ({ page }, info) => {
@@ -309,14 +308,14 @@ test("品物の編集: 品物を削除すると来た元の画面へ戻り、元
   await page.getByRole("link", { name: "納豆を編集" }).click();
   const before = dbStocks(h, "納豆");
   await page.getByRole("button", { name: "品物を削除" }).click();
-  await expect(page.locator("h1")).toHaveText("もっちり倉庫");
+  await expect(page.locator("h1")).toHaveText("食材");
   await expect(page.getByText("納豆を削除しました")).toBeVisible();
   await expect.poll(() => dbItem(h, "納豆")).toBeUndefined();
   await page.getByRole("button", { name: "元に戻す" }).click();
   await expect(row(page, "納豆")).toBeVisible();
   await expect.poll(() => dbStocks(h, "納豆")).toEqual(before);
 
-  await page.getByRole("link", { name: "品物", exact: true }).click();
+  await openSub(page, "品物");
   await page.getByRole("link", { name: "納豆を編集" }).click();
   await page.getByRole("button", { name: "品物を削除" }).click();
   await expect(page.locator("h1")).toHaveText("品物の一覧");
@@ -324,32 +323,30 @@ test("品物の編集: 品物を削除すると来た元の画面へ戻り、元
   await expect.poll(() => dbItem(h, "納豆")).toBeUndefined();
 });
 
-test("いつもの のまとまり: 在庫 0・小数・残量。在庫が無くても残り、空の状態のカードがその下に出る", async ({ page }, info) => {
+test("切れた いつもの: 在庫が無い数の食材だけが、食材の一番下に出る。在庫があるもの・残量のものは出ない。買い物へ行ける", async ({ page }, info) => {
   const h = stockHousehold(info, SUITE);
   setRegular(h, ["食パン", "キャベツ", "マヨネーズ", "ヨーグルト"]);
   await openStock(page, info, 1, SUITE);
-  const regular = card(page, "いつもの");
-  await expect(regular).toContainText("4件");
-  await expect(page.getByRole("heading", { level: 2 }).first()).toHaveText("いつもの");
-  await expect(regular.locator("li", { hasText: "食パン" })).toContainText("在庫なし");
-  await expect(regular.locator("li", { hasText: "キャベツ" })).toContainText("在庫 0.5個");
-  await expect(regular.locator("li", { hasText: "ヨーグルト" })).toContainText("在庫 3個");
-  await expect(regular.locator("li", { hasText: "マヨネーズ" })).toContainText("残量 ○");
-  // 場所のまとまりは別にある
-  await expect(card(page, "野菜室")).toBeVisible();
-  // 在庫を全部なくす(数で管理の在庫と、残量で管理の品物)
+  const out = page.getByRole("region", { name: "切れた いつもの" });
+  await expect(out.getByRole("listitem")).toHaveCount(1);
+  await expect(out.getByRole("listitem")).toContainText("食パン");
+  await expect(out).toContainText("いつもの・切れています");
+  // 使い切ると、そこに加わる。元に戻すと消える
+  await page.getByRole("button", { name: "キャベツを1減らす" }).click();
+  await expect(out.getByRole("listitem")).toHaveCount(2);
+  await page.getByRole("button", { name: "元に戻す" }).click();
+  await expect(out.getByRole("listitem")).toHaveCount(1);
+  // 在庫が1つも無くても、空の表示の下に残る
   sql(`delete from public.item_stock where household_id = '${h}'`);
-  sql(`delete from public.item where household_id = '${h}' and tracking = 'level' and not is_regular`);
-  sql(`update public.item set tracking = 'count', stock_level = null, restock_at_level = null, unit_id = (select id from public.unit where household_id = '${h}' and name = '個') where household_id = '${h}' and name = 'マヨネーズ'`);
+  sql(`delete from public.item where household_id = '${h}' and tracking = 'level'`);
   await page.reload();
-  await expect(regular).toBeVisible();
-  await expect(card(page, "いつもの").locator("li", { hasText: "マヨネーズ" })).toContainText("在庫なし");
   await expect(page.getByText("食材の在庫はありません")).toBeVisible();
-  const order = await page.locator("main h2").allInnerTexts();
-  expect(order).toEqual(["いつもの", "食材の在庫はありません"]);
-  // いつもの をタップすると品物の編集へ
-  await card(page, "いつもの").getByRole("link", { name: "食パンを編集" }).click();
+  await expect(out.getByRole("listitem")).toHaveCount(3);
+  await out.getByRole("link", { name: "食パンを編集" }).click();
   await expect(page.locator("#edit-name")).toHaveValue("食パン");
+  await page.getByRole("link", { name: "もどる" }).click();
+  await out.getByRole("link", { name: "買い物へ" }).click();
+  await expect(page.locator("h1")).toHaveText("買い物");
 });
 
 test("オフライン: マスタ・品物の一覧・品物の編集の操作が止まる", async ({ page }, info) => {
@@ -424,7 +421,7 @@ test("2人の反映: 品物の名前・いつもの・管理のしかた・削�
   await page.locator("#edit-name").fill("ギリシャヨーグルト");
   await page.locator("#edit-name").blur();
   await expect(pageB.getByRole("link", { name: "ギリシャヨーグルトを編集" })).toBeVisible(wait);
-  await page.getByRole("checkbox").click();
+  await page.getByRole("switch", { name: "いつもの" }).click();
   await expect(pageB.getByRole("button", { name: "ギリシャヨーグルトをいつものにする" })).toHaveAttribute("aria-pressed", "true", wait);
 
   // B が品物の編集を開いている間に、A が管理のしかたを数 → 残量に変える(在庫のブロックが残量に入れ替わる)
@@ -432,9 +429,9 @@ test("2人の反映: 品物の名前・いつもの・管理のしかた・削�
   await expect(pageB.getByRole("button", { name: "牛乳(冷蔵庫)を使い切り" }).first()).toBeVisible();
   await page.goto("stock/");
   await page.getByRole("link", { name: "牛乳を編集" }).first().click();
-  await page.getByRole("button", { name: "残量で管理に変える" }).click();
+  await settingRow(page, "管理のしかた").click();
   await page.getByRole("button", { name: "変える" }).click();
-  await expect(pageB.getByText("いまは 残量で管理")).toBeVisible(wait);
+  await expect(settingRow(pageB, "管理のしかた", "残量で管理")).toBeVisible(wait);
   await expect(pageB.getByRole("button", { name: /を使い切り$/ })).toHaveCount(0);
 
   // A が品物を削除する → B の編集の画面は「品物がありません」になる(黙って)

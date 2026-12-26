@@ -1,48 +1,51 @@
 /*
  * デザイントークン。色の値を書いてよいのは、このファイルだけ(ADR 0005 決定 1、要件 UI-02)。
- * 値は承認済みの正典「さくらもち」(docs/design/stock/ の本番のトークン。OD-stock-uiux-25 A)。
+ * 値は承認済みの正典 docs の design/ui-refresh(D 案。ADR 0015)。白地に黒い文字、ピンクは「押す所」だけに使う。
  * ダーク用の値は置かない(ADR 0005 決定 2)。
  * 文字と背景の組の色は、不透明な16進か var() で書く(scripts/contrast.mjs が読む。30_architecture.md D-02)。
  * 組を足したら src/styles/contrast-pairs.json にも足す。
  */
 
 :root {
-  --background: #fff6f5;
-  --foreground: #5a3440;
+  --background: #ffffff;
+  /* 入力・設定の画面の地。上に card を置く */
+  --grouped: #f5f3f4;
+  --foreground: #1f1a1c;
   --card: #ffffff;
   --card-foreground: var(--foreground);
   --popover: var(--card);
   --popover-foreground: var(--foreground);
+  /* その画面で一番してほしいこと。文字の色には使わない */
   --primary: #f4b6c2;
-  --primary-foreground: var(--foreground);
-  --secondary: #fde3e7;
+  --primary-foreground: #5a3440;
+  --secondary: #fdeef1;
   --secondary-foreground: var(--foreground);
-  --muted: #fbeaea;
-  --muted-foreground: #865868;
-  --accent: #f9d2da;
+  /* 部品の地(±、切り替え、入力欄) */
+  --muted: #f3f0f1;
+  --muted-foreground: #6d6669;
+  /* 押している間・選んでいる間の面 */
+  --accent: var(--muted);
   --accent-foreground: var(--foreground);
+  /* 押せる文字と記号、選ばれているタブ、チェックの塗り */
+  --accent-strong: #ad3763;
   --destructive: #b0283c;
-  --border: #f0d8dc;
-  --input: #9a6e7e;
-  --ring: #b4567a;
-  /* 状態の色の組(残量 ○△×、期限など) */
-  --ok: #dcefd8;
-  --ok-foreground: #2e4a2a;
-  --warn: #fce6b0;
-  --warn-foreground: #6a4a0e;
-  --alert: #f8c9c0;
-  --alert-foreground: #8b2a1c;
-  --inverse: var(--foreground);
-  --inverse-foreground: var(--background);
-  --radius: 1.5rem;
-  --control-radius: 9999px;
-  --check-radius: 9999px;
-  --shadow-card: none;
-  --shadow-bar: none;
-  /* 持ち上がったもの(並べ替え中の行、⋯ のメニュー)だけの影 */
-  --shadow-lift: 0 6px 18px rgb(90 52 64 / 22%);
-  --card-border-width: 1px;
-  --weight-strong: 500;
+  /* 期限間近・少ない(文字だけ。言葉を必ず添える) */
+  --warn-foreground: #8a5200;
+  --border: #e8e3e5;
+  --input: #8f878b;
+  --ring: #ad3763;
+  --inverse: #1f1a1c;
+  --inverse-foreground: #ffffff;
+  --radius: 0.875rem;
+  --field-radius: 0.75rem;
+  --control-radius: 0.5625rem;
+  --segment-radius: 0.4375rem;
+  --check-radius: 0.375rem;
+  --shadow-segment: 0 1px 3px rgb(31 26 28 / 16%);
+  /* 持ち上がったもの(並べ替え中の行、開いた行) */
+  --shadow-lift: 0 4px 18px rgb(31 26 28 / 14%);
+  --shadow-menu: 0 8px 32px rgb(31 26 28 / 22%);
+  --weight-strong: 600;
   --weight-heading: 700;
 }
 
@@ -54,6 +57,7 @@
   --shadow-*: initial;
 
   --color-background: var(--background);
+  --color-grouped: var(--grouped);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
   --color-card-foreground: var(--card-foreground);
@@ -67,47 +71,31 @@
   --color-muted-foreground: var(--muted-foreground);
   --color-accent: var(--accent);
   --color-accent-foreground: var(--accent-foreground);
+  --color-accent-strong: var(--accent-strong);
   --color-destructive: var(--destructive);
+  --color-warn-foreground: var(--warn-foreground);
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
-  /* 状態の色の組(40_design_brief.md 決定 4)。値は :root にある */
-  --color-ok: var(--ok);
-  --color-ok-foreground: var(--ok-foreground);
-  --color-warn: var(--warn);
-  --color-warn-foreground: var(--warn-foreground);
-  --color-alert: var(--alert);
-  --color-alert-foreground: var(--alert-foreground);
   --color-inverse: var(--inverse);
   --color-inverse-foreground: var(--inverse-foreground);
 
-  --radius-sm: calc(var(--radius) - 4px);
-  --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) + 4px);
+  --radius-field: var(--field-radius);
   --radius-control: var(--control-radius);
+  --radius-segment: var(--segment-radius);
   --radius-check: var(--check-radius);
 
-  --shadow-card: var(--shadow-card);
-  --shadow-bar: var(--shadow-bar);
+  --shadow-segment: var(--shadow-segment);
   --shadow-lift: var(--shadow-lift);
+  --shadow-menu: var(--shadow-menu);
 
-  /* 太さ: font-strong(品物名・ボタンの文字)、font-heading(見出し) */
+  /* 太さ: font-strong(まとまりの見出し・ボタンの文字)、font-heading(題名) */
   --font-weight-strong: var(--weight-strong);
   --font-weight-heading: var(--weight-heading);
 }
 
-/* 文字: Zen Maru Gothic(src/app/layout.tsx が next/font でビルド時に取り込み、変数 --font-zen-maru-gothic を html に付ける)。
-   読み込めるまでと、字形が無い文字は、端末の文字で出る。 */
+/* 文字: 端末の標準の書体(ADR 0015)。Web フォントは読み込まない。 */
 @theme {
-  --font-sans:
-    var(--font-zen-maru-gothic), system-ui, -apple-system, "Hiragino Sans", "Hiragino Kaku Gothic ProN",
-    "Noto Sans JP", "Noto Sans CJK JP", sans-serif;
-}
-
-/* カードの枠線(太さは card-border-width。色は border)。border-[…] の任意値を避けるための utility。 */
-@utility card-border {
-  border-style: solid;
-  border-color: var(--border);
-  border-width: var(--card-border-width);
+  --font-sans: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sans JP", "Noto Sans CJK JP", sans-serif;
 }

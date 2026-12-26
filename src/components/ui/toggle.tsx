@@ -1,27 +1,26 @@
 "use client"
 
 import { Toggle as TogglePrimitive } from "@base-ui/react/toggle"
-import { cva, type VariantProps } from "class-variance-authority"
+import { CheckIcon } from "lucide-react"
 import { cn } from "cn"
 
-// 選択のチップ(40 の部品の表)。高さ 48px、左右 16px、角 rounded-control。
-// 選ばれていない: 面 card、枠 1px input、文字 foreground。
-// 選ばれている: 面 primary、枠 2px foreground、文字 primary-foreground、太字(決定 9。先頭の ✓ は toggle-group が足す)。
-const toggleVariants = cva(
-  "group/toggle inline-flex h-12 min-w-11 items-center justify-center gap-1 rounded-control border border-input bg-card px-4 text-base whitespace-nowrap text-foreground outline-none select-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring active:bg-accent aria-pressed:border-2 aria-pressed:border-foreground aria-pressed:bg-primary aria-pressed:font-strong aria-pressed:text-primary-foreground disabled:pointer-events-none disabled:opacity-50"
-)
-
-function Toggle({
-  className,
-  ...props
-}: TogglePrimitive.Props & VariantProps<typeof toggleVariants>) {
+// 1つで入り・切りするボタン(「いつもの」など)。見た目 30px、押せる範囲 44px。入っていれば面 primary と ✓
+function Toggle({ className, children, ...props }: TogglePrimitive.Props) {
   return (
     <TogglePrimitive
       data-slot="toggle"
-      className={cn(toggleVariants(), className)}
+      className={cn(
+        "group/toggle press flex h-11 min-w-11 shrink-0 items-center outline-none select-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring",
+        className
+      )}
       {...props}
-    />
+    >
+      <span className="flex h-7.5 min-w-22 items-center justify-center gap-1 rounded-control bg-muted px-2 type-note whitespace-nowrap text-muted-foreground group-aria-pressed/toggle:bg-primary group-aria-pressed/toggle:font-strong group-aria-pressed/toggle:text-primary-foreground">
+        <CheckIcon aria-hidden="true" strokeWidth={3} className="hidden size-3.5 group-aria-pressed/toggle:block" />
+        {children}
+      </span>
+    </TogglePrimitive>
   )
 }
 
-export { Toggle, toggleVariants }
+export { Toggle }

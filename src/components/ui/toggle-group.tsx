@@ -5,49 +5,52 @@ import { Toggle as TogglePrimitive } from "@base-ui/react/toggle"
 import { ToggleGroup as ToggleGroupPrimitive } from "@base-ui/react/toggle-group"
 import { cn } from "cn"
 
-import { toggleVariants } from "@/components/ui/toggle"
+// 1つ選ぶ型の並び。見た目は2つ:
+// segments: 灰色の溝の上で、選んだ所だけ白く持ち上がる(見た目 32px、押せる範囲 44px)
+// text: 文字だけ。選んだ所は accent-strong の太字(リストの切り替え、ジャンルでの絞り込み、候補)
+type Look = "segments" | "text"
+const LookContext = React.createContext<Look>("segments")
 
-// 1つ選ぶ型のチップの並び。joined のときは間隔 0 の横並び(両端だけ角を丸める)。
-// 折り返して並べ、間隔 8px(40 の部品の表)。
-function ToggleGroup({
-  className,
-  joined = false,
-  ...props
-}: ToggleGroupPrimitive.Props & { joined?: boolean }) {
+function ToggleGroup({ className, look = "segments", ...props }: ToggleGroupPrimitive.Props & { look?: Look }) {
   return (
-    <ToggleGroupPrimitive
-      data-slot="toggle-group"
-      data-joined={joined ? "" : undefined}
-      className={cn(
-        "flex flex-row flex-wrap items-center",
-        joined ? "w-fit gap-0" : "gap-2",
-        className
-      )}
-      {...props}
-    />
+    <LookContext.Provider value={look}>
+      <ToggleGroupPrimitive
+        data-slot="toggle-group"
+        className={cn(
+          look === "segments"
+            ? "relative flex h-11 items-center before:absolute before:inset-x-0 before:inset-y-1.5 before:rounded-control before:bg-muted"
+            : "flex flex-row items-center gap-x-4",
+          className
+        )}
+        {...props}
+      />
+    </LookContext.Provider>
   )
 }
 
-function ToggleGroupItem({
-  className,
-  children,
-  ...props
-}: TogglePrimitive.Props) {
+const BASE = "group/item relative flex h-11 min-w-11 items-center justify-center whitespace-nowrap outline-none select-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-50"
+
+function ToggleGroupItem({ className, children, ...props }: TogglePrimitive.Props) {
+  const look = React.useContext(LookContext)
   return (
     <TogglePrimitive
       data-slot="toggle-group-item"
       className={cn(
-        toggleVariants(),
-        "in-data-joined:rounded-none in-data-joined:first:rounded-l-control in-data-joined:last:rounded-r-control",
+        BASE,
+        look === "segments"
+          ? "flex-1 px-0.5 type-note"
+          : "press min-w-11 justify-start type-section text-muted-foreground aria-pressed:font-strong aria-pressed:text-accent-strong",
         className
       )}
       {...props}
     >
-      {/* 選ばれているときだけ見える ✓(色に頼らず、選ばれていることを示す) */}
-      <span aria-hidden="true" className="hidden group-aria-pressed/toggle:inline">
-        ✓
-      </span>
-      {children}
+      {look === "segments" ? (
+        <span className="flex h-7 flex-1 items-center justify-center rounded-segment px-2.5 group-aria-pressed/item:bg-card group-aria-pressed/item:font-strong group-aria-pressed/item:shadow-segment">
+          {children}
+        </span>
+      ) : (
+        children
+      )}
     </TogglePrimitive>
   )
 }

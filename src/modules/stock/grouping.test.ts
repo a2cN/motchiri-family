@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { data, item, stock } from "./fixtures";
-import { groupFoodStock } from "./grouping";
+import { groupFoodByExpiry, groupFoodStock, outRegulars } from "./grouping";
 
 const milk = item("milk", "牛乳", { genreId: "g-dairy" });
 const pork = item("pork", "豚こま肉", { genreId: "g-meat", unitId: "u-g" });
@@ -49,5 +49,34 @@ describe("groupFoodStock", () => {
 
   it("在庫の無い数で管理の品物は出ない", () => {
     expect(groupFoodStock(data([milk]), "location")).toEqual([]);
+  });
+});
+
+describe("groupFoodByExpiry(期限順)", () => {
+  const today = "2026-12-26";
+  it("月ごとに分け、期限の無い物と残量の物は最後の「期限なし」に入れる", () => {
+    const d = data([milk, pork, mayo], [
+      stock("jan", "milk", 1, { expiresOn: "2027-01-04" }, 1),
+      stock("late", "pork", 1, { expiresOn: "2026-12-24" }, 2),
+      stock("dec", "milk", 1, { expiresOn: "2026-12-28" }, 3),
+      stock("none", "milk", 1, {}, 4),
+    ]);
+    const groups = groupFoodByExpiry(d, today).map((g) => [g.label, ...g.rows.map((r) => (r.kind === "count" ? r.stock.id : r.item.id))]);
+    expect(groups).toEqual([["12月", "late", "dec"], ["1月", "jan"], ["期限なし", "none", "mayo"]]);
+  });
+  it("1年以上先と、半年以上前は、年を付ける", () => {
+    const d = data([milk], ["2026-06-30", "2026-07-01", "2027-11-30", "2027-12-01"].map((expiresOn, i) => stock(`s${i}`, "milk", 1, { expiresOn }, i)));
+    expect(groupFoodByExpiry(d, today).map((g) => g.label)).toEqual(["2026年6月", "7月", "11月", "2027年12月"]);
+  });
+});
+
+describe("outRegulars(切れたいつもの)", () => {
+  it("数で管理の食材で、在庫が無い いつもの だけ", () => {
+    const on = { isRegular: true };
+    const d = data(
+      [item("a", "食パン", on, 1), item("b", "牛乳", on, 2), item("c", "卵", {}, 3), item("d", "米", { ...on, tracking: "level", stockLevel: "out" }, 4), item("e", "ラップ", { ...on, itemKind: "supply" }, 5)],
+      [stock("s", "b", 1)],
+    );
+    expect(outRegulars(d).map((i) => i.name)).toEqual(["食パン"]);
   });
 });

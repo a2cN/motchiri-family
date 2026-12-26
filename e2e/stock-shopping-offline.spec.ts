@@ -1,7 +1,9 @@
 import { expect, test } from "@playwright/test";
 import { sql } from "./db";
 import { addManual, checkbox, dbEntry, dbMemo, goOffline, goOnline, localCounts, memoBox, removeRow, chooseMenu, rowOf, wait, waitForServiceWorker, writeMemo } from "./shopping-helpers";
-import { openShoppingList, resetMasters, resetShopping, seedShopping, seedStock, stockHousehold } from "./stock-helpers";
+import {
+  openShoppingList, resetMasters, resetShopping, seedShopping, seedStock, stockHousehold, openSub,
+} from "./stock-helpers";
 
 // 倉庫 run 3b(stock-shopping)part 2 の E2E: 電波の無い起動(R3-14)・オフラインの操作・端末への保存・R3-2・ログアウトで消す(30_architecture.md Interfaces §12、L-18・L-19)。
 // service worker を許す(既定は止めている。L-22)。世帯は O-<project>(別のファイルと同じ世帯を同時に触らない)。ファイルの中は順に流す。
@@ -37,7 +39,7 @@ test("電波の無い所で開く(R3-14): 覚えた世帯で、10 秒を待た�
   await p2.goto("stock/shopping-list/");
   await expect(p2.locator('[data-auth-state="ready"]')).toBeVisible({ timeout: 8_000 });
   expect(Date.now() - started).toBeLessThan(8_000);
-  await expect(p2.locator("h1")).toHaveText("買い物リスト");
+  await expect(p2.locator("h1")).toHaveText("買い物");
   await expect(rowOf(p2, "しょうゆ")).toBeVisible();
   await expect(p2.getByRole("status").filter({ hasText: "電波がありません" })).toBeVisible();
   await expect(p2.locator('[data-auth-state="member-error"]')).toHaveCount(0);
@@ -65,7 +67,7 @@ test("電波の無い所で: チェック・追加・消す・メモ。未同期
   expect(dbEntry(h, "豆乳")).toBeUndefined();
   // 再読み込み(電波は無いまま。service worker が画面を出す): 変更も未同期の件数も残っている
   await page.reload();
-  await expect(page.locator("h1")).toHaveText("買い物リスト");
+  await expect(page.locator("h1")).toHaveText("買い物");
   await expect(rowOf(page, "豆乳")).toBeVisible();
   await expect(checkbox(page, "しょうゆ")).toBeChecked();
   await expect(rowOf(page, "のり")).toHaveCount(0);
@@ -118,29 +120,29 @@ test("R3-2: 電波が切れた直後、タブ・戻る・メモを行き来し�
   const couldNotLoad = page.getByText(/couldn.t load|読み込めません/i);
   if (info.project.name !== "ipad-landscape") {
     await nav.getByRole("link", { name: "食材" }).click();
-    await expect(page.locator("h1")).toHaveText("もっちり倉庫");
+    await expect(page.locator("h1")).toHaveText("食材");
     // 1度も開いていない画面(問い合わせの値つきの URL)へ。service worker が無いと、ここで移れない
-    await page.getByRole("link", { name: "品物" }).first().click();
+    await openSub(page, "品物");
     await expect(page.locator("h1")).toHaveText("品物の一覧");
     await page.getByRole("link", { name: /もどる/ }).click();
-    await expect(page.locator("h1")).toHaveText("もっちり倉庫");
+    await expect(page.locator("h1")).toHaveText("食材");
     await nav.getByRole("link", { name: "日用品" }).click();
     await expect(page.locator("h1")).toHaveText("日用品");
-    await nav.getByRole("link", { name: "買い物リスト" }).click();
-    await expect(page.locator("h1")).toHaveText("買い物リスト");
+    await nav.getByRole("link", { name: "買い物" }).click();
+    await expect(page.locator("h1")).toHaveText("買い物");
   } else {
     await nav.getByRole("link", { name: "品物" }).click();
     await expect(page.locator("h1")).toHaveText("品物の一覧");
     await nav.getByRole("link", { name: "マスタ" }).click();
     await expect(page.locator("h1")).toHaveText("マスタ");
-    await nav.getByRole("link", { name: "買い物リスト" }).click();
-    await expect(page.locator("h1")).toHaveText("買い物リスト");
+    await nav.getByRole("link", { name: "買い物" }).click();
+    await expect(page.locator("h1")).toHaveText("買い物");
   }
   if (info.project.name === "iphone-portrait") {
     await page.getByRole("link", { name: /買い物メモ/ }).click();
     await expect(page.locator("h1")).toHaveText("買い物メモ");
     await page.getByRole("link", { name: /もどる/ }).click();
-    await expect(page.locator("h1")).toHaveText("買い物リスト");
+    await expect(page.locator("h1")).toHaveText("買い物");
   }
   await expect(rowOf(page, "しょうゆ")).toBeVisible();
   await expect(couldNotLoad).toHaveCount(0);

@@ -2,7 +2,7 @@ import { expect, test, type Page, type TestInfo } from "@playwright/test";
 import { findBottomOverlap, findHorizontalOverflow, findSmallInputs, findSmallTapTargets } from "./checks";
 import { loginWith } from "./auth-helpers";
 import { sql } from "./db";
-import { FIXED_NOW, openStock, resetStock, seedStock, shootScreen, stockHousehold, stockWho } from "./stock-helpers";
+import { FIXED_NOW, openStock, resetStock, seedStock, shootScreen, stockHousehold, stockWho, pickOption } from "./stock-helpers";
 
 // 倉庫の画面ごとのスクリーンショットと検査(30_architecture.md Interfaces §10)。承認済みのモックの状態(docs/design/stock-food/)ごとに撮る。
 // 出力先は E2E_SCREENSHOT_DIR/<プロジェクト名>/。時計は 2026-10-23(金)正午に固定する。
@@ -146,7 +146,7 @@ const subs: Sub[] = [
     name: "item-new-level",
     url: "stock/item-new/",
     prepare: async (page) => {
-      await page.getByRole("button", { name: "残量で管理" }).click();
+      await chip(page, "管理のしかた", "残量").click();
       await expect(page.getByRole("button", { name: "残量 ○" })).toBeVisible();
     },
   },
@@ -175,9 +175,7 @@ const subs: Sub[] = [
     prepare: async (page) => {
       await page.getByLabel("品物名").fill("牛");
       await page.getByRole("button", { name: "牛乳", exact: true }).click();
-      // 種別の切り替えが増えて、小さい画面では単位が下の帯の裏に入る。中央へスクロールしてから押す
-      await chip(page, "単位", "個").evaluate((el) => el.scrollIntoView({ block: "center" }));
-      await chip(page, "単位", "個").click();
+      await pickOption(page, "単位", "個");
       await page.getByRole("button", { name: "登録する" }).click();
       await expect(page.getByText("牛乳の在庫は「本」で数えています。「本」を選ぶか、在庫を使い切ってから登録してください。")).toBeVisible();
     },
@@ -188,7 +186,7 @@ const subs: Sub[] = [
     prepare: async (page) => {
       await page.getByLabel("品物名").fill("しょ");
       await page.getByRole("button", { name: "しょうゆ", exact: true }).click();
-      await chip(page, "管理のしかた", "数で管理").click();
+      await chip(page, "管理のしかた", "数").click();
       await page.getByRole("button", { name: "登録する" }).click();
       await expect(page.getByText("しょうゆは「残量で管理」の品物です。「残量で管理」を選んでください。")).toBeVisible();
     },
@@ -200,9 +198,7 @@ const subs: Sub[] = [
       await page.route(/\/rest\/v1\/item(\?|$)/, (route) => (route.request().method() === "POST" ? route.abort("connectionfailed") : route.continue()));
       await page.getByLabel("品物名").fill("トマト");
       await page.getByLabel("ジャンル").selectOption({ label: "野菜・果物" });
-      // 種別の切り替えが増えて、小さい画面では単位が下の帯の裏に入る。中央へスクロールしてから押す
-      await chip(page, "単位", "個").evaluate((el) => el.scrollIntoView({ block: "center" }));
-      await chip(page, "単位", "個").click();
+      await pickOption(page, "単位", "個");
       await page.getByRole("button", { name: "登録する" }).click();
       await expect(page.getByText("トマトを登録できませんでした")).toBeVisible({ timeout: 15_000 });
       await expect(page.getByRole("button", { name: "入れ直す" })).toBeVisible();

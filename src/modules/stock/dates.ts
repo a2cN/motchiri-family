@@ -48,3 +48,17 @@ export function formatDay(iso: string, todayIso?: string): string {
   const sameYear = todayIso === undefined || Number(todayIso.slice(0, 4)) === y;
   return sameYear ? `${m}/${d}(${w})` : `${y}/${m}/${d}(${w})`;
 }
+
+/** 一覧の左の日付: 日の数字と曜日 */
+export function dayParts(iso: string): { day: number; weekday: string } {
+  return { day: Number(iso.slice(8)), weekday: WEEKDAYS[new Date(utc(iso)).getUTCDay()] };
+}
+
+/** 急ぐ物に添える言葉(色だけで伝えない)。期限間近の範囲は expiryStatus と同じ。急がない物は空 */
+export function expiryWord(expiresOn: string | null, todayIso: string): string {
+  const status = expiryStatus(expiresOn, todayIso);
+  if (expiresOn === null || status === "none") return "";
+  if (status === "expired") return "期限切れ";
+  const days = daysBetween(todayIso, expiresOn);
+  return days === 0 ? "今日まで" : days === 1 ? "明日まで" : `あと${days}日`;
+}

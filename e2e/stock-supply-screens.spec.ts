@@ -1,7 +1,9 @@
 import { expect, test, type Page, type TestInfo } from "@playwright/test";
 import { findBottomOverlap, findHorizontalOverflow, findSmallInputs, findSmallTapTargets } from "./checks";
 import { sql } from "./db";
-import { openStock, resetMasters, seedStock, seedSupplies, setRegular, shootScreen, stockHousehold } from "./stock-helpers";
+import {
+  openStock, resetMasters, seedStock, seedSupplies, setRegular, shootScreen, stockHousehold, pickOption, settingRow,
+} from "./stock-helpers";
 
 // 倉庫 run 3a(stock-supply)の画面ごとのスクリーンショットと検査(30_architecture.md Interfaces §9)。承認済みのモックの状態(docs/design/stock-supply/)ごとに撮る。
 // 出力先は E2E_SCREENSHOT_DIR/<プロジェクト名>/(ファイル名は ss-<状態>.png。全体は ss-<状態>-1.png、-2.png … = スクロールしながら画面の画像を撮る)。
@@ -123,8 +125,9 @@ const shots: Shot[] = [
     url: "stock/item-new/?from=supply",
     full: true,
     prepare: async (page) => {
-      await chip(page, "管理のしかた", "数で管理").click();
-      await chip(page, "単位", "本").click();
+      await chip(page, "管理のしかた", "数").click();
+      await pickOption(page, "単位", "本");
+      await page.locator("#item-new-genre").focus();
       await chip(page, "ジャンルの候補", "お風呂").click();
       await page.locator("#item-new-name").fill("リンスの詰め替え");
       await page.locator("#item-new-name").blur();
@@ -175,7 +178,7 @@ const shots: Shot[] = [
     name: "item-edit-toilet-tracking",
     url: (h) => `stock/item-edit/?id=${itemId(h, "トイレットペーパー")}&from=supply`,
     prepare: async (page) => {
-      await page.getByRole("button", { name: "数で管理に変える" }).click();
+      await settingRow(page, "管理のしかた").click();
       await expect(page.getByRole("button", { name: "変える" })).toBeVisible();
     },
   },

@@ -6,9 +6,10 @@ import { parseQuantity } from "@/modules/stock/quantity";
 import { formatQuantity } from "@/modules/stock/quantity";
 import { restockDefaults, type RestockUi } from "@/modules/stock/restock";
 import type { Tracking } from "@/modules/stock/types";
-import { QUANTITY_ERROR } from "./bits";
+import { useState } from "react";
+import { DisclosureRow, QUANTITY_ERROR } from "./bits";
 
-// 部品「補充の目安」(docs/design/stock/ の部品、docs/design/stock-shopping/ のスクリーンショット)。
+// 部品「補充の目安」(正典 docs/design/ui-refresh/)。設定の行で、押すと選ぶ所が開く。
 // 数で管理: 切れたら / 数で決める(数の欄 + 「<単位> 以下で」)/ なし。残量で管理: △で / ×で / なし。
 
 /** 欄の値。数の欄は文字のまま持つ */
@@ -41,8 +42,19 @@ function settle(text: string): { text: string; error: string | null } {
   return { text: formatQuantity(r.value), error: null };
 }
 
+/** 行の右に出す今の値 */
+export function restockSummary(form: RestockForm, unit: string): string {
+  switch (form.mode) {
+    case "none": return "なし";
+    case "zero": return "切れたら";
+    case "count": return `残り${form.n}${unit}になったら`;
+    case "low": return "△ 少なくなったら";
+    case "out": return "× なくなったら";
+  }
+}
+
 export function RestockField({
-  idPrefix, tracking, unit, value, onChange, onCommit, readOnly = false,
+  idPrefix, tracking, unit, value, onChange, onCommit, readOnly = false, defaultOpen = false,
 }: {
   idPrefix: string;
   tracking: Tracking;
@@ -52,14 +64,16 @@ export function RestockField({
   /** 選び直したとき・数の欄を離れたとき(品物の編集は、ここで保存する) */
   onCommit?: (next: RestockForm) => void;
   readOnly?: boolean;
+  /** 管理のしかたを変えるパネルの中では、はじめから開いておく */
+  defaultOpen?: boolean;
 }) {
+  const [opened, setOpened] = useState(defaultOpen);
   const modes = tracking === "count" ? COUNT_MODES : LEVEL_MODES;
   const errId = `${idPrefix}-n-err`;
+  const open = opened || value.error !== null; // 誤りがあれば、必ず見える所に出す
   return (
-    <fieldset className="mt-4 first:mt-0" data-restock="">
-      <legend className="mb-1 text-base font-strong">補充の目安</legend>
-      <p className="mb-2 text-base text-muted-foreground">ここまで減ったら、買い物リストに載ります。</p>
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+    <div data-restock="">
+      <DisclosureRow label="補充の目安" value={restockSummary(value, unit)} open={open} onToggle={() => setOpened(!open)}>
         <ToggleGroup
           aria-label="補充の目安"
           value={[value.mode]}
@@ -77,14 +91,14 @@ export function RestockField({
           ))}
         </ToggleGroup>
         {tracking === "count" && value.mode === "count" && (
-          <div className="flex items-center gap-2">
+          <div className="mt-1 flex items-center justify-end gap-2">
             <Input
               id={`${idPrefix}-n`}
               type="text"
               inputMode="decimal"
               autoComplete="off"
               aria-label="補充の目安の数"
-              className="w-24 text-center text-lg tabular-nums"
+              className="w-20 text-center"
               value={value.n}
               readOnly={readOnly}
               aria-invalid={value.error ? true : undefined}
@@ -97,15 +111,16 @@ export function RestockField({
                 onCommit?.(next);
               }}
             />
-            <span className="text-base">{unit ? `${unit} 以下で` : "以下で"}</span>
+            <span>{unit ? `${unit} 以下で` : "以下で"}</span>
           </div>
         )}
-      </div>
-      {value.error && (
-        <p id={errId} className="mt-1 text-base text-destructive">
-          {value.error}
-        </p>
-      )}
-    </fieldset>
+        {value.error && (
+          <p id={errId} className="mt-1 text-right type-note text-destructive">
+            {value.error}
+          </p>
+        )}
+        <p className="mt-1 text-xs text-muted-foreground">ここまで減ったら、買い物リストに載ります。</p>
+      </DisclosureRow>
+    </div>
   );
 }

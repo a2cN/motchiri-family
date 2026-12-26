@@ -44,9 +44,9 @@ const targets: Target[] = [
     },
     top: (page) => page.locator("header h1"),
   },
-  { name: "stock", open: stockOpen("stock/", "もっちり倉庫"), top: stockHeaderLink("トップ") },
+  { name: "stock", open: stockOpen("stock/", "食材"), top: (page) => page.locator("h1") },
   { name: "check-in", open: stockOpen("stock/check-in/", "在庫に登録"), top: stockHeaderLink("もどる") },
-  { name: "shopping-list", open: stockOpen("stock/shopping-list/", "買い物リスト"), top: stockHeaderLink("トップ") },
+  { name: "shopping-list", open: stockOpen("stock/shopping-list/", "買い物"), top: (page) => page.locator("h1") },
   { name: "shopping-memo", open: stockOpen("stock/shopping-memo/", "買い物メモ"), top: stockHeaderLink("もどる") },
 ];
 
@@ -108,7 +108,7 @@ test("安全域: サイドバー(iPad 横)", async ({ page }, info) => {
   const household = stockHousehold(info, SHOTS);
   resetStock(household);
   seedStock(household);
-  await stockOpen("stock/", "もっちり倉庫")(page, info);
+  await stockOpen("stock/", "食材")(page, info);
   const link = page.locator("[data-stock-sidebar]").getByRole("link").first();
   await expect(link).toBeVisible();
   const before = await topOf(link);

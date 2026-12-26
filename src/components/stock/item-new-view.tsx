@@ -2,12 +2,12 @@
 
 import { useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import { LEVEL_SYMBOL } from "@/modules/stock/levels";
+import { itemEmoji } from "@/modules/stock/emoji";
 import { formatQuantity, parseQuantity, stepQuantity } from "@/modules/stock/quantity";
 import {
   defaultLocationForGenre, itemOnlyInput, prefillFromItem, validateRegistration, type RegistrationInput,
@@ -17,15 +17,16 @@ import { kindOfOrigin, parseOriginQuery, stockHref } from "@/modules/stock/route
 import { normalizeFreeText, supplyGenres } from "@/modules/stock/supply";
 import type { Item, ItemKind, StockLevel, Tracking } from "@/modules/stock/types";
 import {
-  Field, GroupField, LoadingSkeleton, MSG_OFFLINE, NativeSelect, OfflineCard, QUANTITY_ERROR, QtyField, StateCard, RetryButton, SupplyGenreField, notify,
+  DateField, Field, GroupField, LevelSegments, LocationSelect, MSG_OFFLINE, NativeSelect, OfflineCard, QUANTITY_ERROR, QtyField, SupplyGenreField, UnitSelect, loadStateBody, notify,
 } from "./bits";
-import { Card } from "./card";
+import { Group, GroupSection } from "./card";
 import { Frame } from "./frame";
+import { Pic } from "./icons";
 import { useLookup } from "./lookup";
 import { RestockField, defaultRestockForm, restockUiFromForm, toRestockForm, type RestockForm } from "./restock-field";
 import { useStock, useStockContext } from "./stock-provider";
 
-// 品物の登録(docs/design/stock/ + docs/design/stock-supply/ + docs/design/stock-shopping/: 種別「食材 / 日用品」、補充の目安の欄)。
+// 品物の登録(正典 docs/design/ui-refresh/)。
 
 type Form = {
   /** 「登録するもの」が「品物だけ」(OD-stock-route-10) */
@@ -203,7 +204,7 @@ export function ItemNewView() {
             ? "#item-new-qty"
             : e.restock && !e.unit
               ? "#item-new-restock-n"
-              : "[data-unit-group] button";
+              : "#item-new-unit";
     document.querySelector<HTMLElement>(target)?.focus();
   };
 
@@ -243,273 +244,250 @@ export function ItemNewView() {
     set({ qty: formatQuantity(stepQuantity(q.value, delta, "form")) });
   };
 
-  const frame = { back: "list", backHref: stockHref(from), active: from, title: "品物の登録" } as const;
-  if (load !== "ready") {
-    return (
-      <Frame {...frame}>
-        {load === "loading" ? (
-          <LoadingSkeleton />
-        ) : offline ? (
-          <StateCard title="電波がありません" className="mt-4 md:w-[calc(50%-0.5rem)]" action={<RetryButton onClick={() => store.reload()} />}>
-            在庫を読み込むには電波が要ります。電波のある所で、もう一度お試しください。
-          </StateCard>
-        ) : (
-          <StateCard title="つながりませんでした" className="mt-4 md:w-[calc(50%-0.5rem)]" action={<RetryButton onClick={() => store.reload()} />}>
-            通信できなかったため、在庫を読み込めませんでした。電波のよい場所で、もう一度お試しください。
-          </StateCard>
-        )}
-      </Frame>
-    );
-  }
+  const frame = { backHref: stockHref(from), active: from, title: "品物の登録", surface: "grouped" } as const;
+  const state = loadStateBody({ load, offline, noun: "在庫", onRetry: () => store.reload(), className: "mt-4" });
+  if (state !== null) return <Frame {...frame}>{state}</Frame>;
 
+  const genreName = form.kind === "supply" ? form.supplyGenre : lookup.genres.find((g) => g.id === form.genreId)?.name;
+  const counting = form.tracking === "count";
   return (
     <Frame
       {...frame}
-      barAllSizes
       bar={
         <Button type="submit" form="item-new-form" className="w-full">
           登録する
         </Button>
       }
     >
-      {offline && <OfflineCard className="mt-4" />}
-      <form id="item-new-form" onSubmit={submit} noValidate className="mt-4 md:grid md:grid-cols-2 md:items-start md:gap-x-6">
-        <div className="md:col-span-2">
-          <ToggleGroup
-            joined
-            aria-label="品物の種類"
-            value={[form.kind]}
-            onValueChange={(v) => {
-              if ((v[0] === "food" || v[0] === "supply") && v[0] !== form.kind) {
-                // 種別を変えると、管理のしかたは種別の既定に戻り、ジャンル・場所・期限が空に戻る(OD-stock-uiux-50 (5))
-                set({
-                  kind: v[0], tracking: defaultTracking(v[0]), restock: defaultRestockForm(defaultTracking(v[0])), genreId: "", locationId: "", expires: "", supplyGenre: "", note: "", picked: null,
-                });
-                setErrors({});
-              }
-            }}
-          >
-            <ToggleGroupItem value="food">食材</ToggleGroupItem>
-            <ToggleGroupItem value="supply">日用品</ToggleGroupItem>
-          </ToggleGroup>
-          <GroupField label="登録するもの">
-            <ToggleGroup
-              aria-label="登録するもの"
-              value={[form.itemOnly ? "item" : "stock"]}
-              onValueChange={(v) => {
-                if (!v[0]) return;
-                set({ itemOnly: v[0] === "item" });
-                setErrors({});
-              }}
-            >
-              <ToggleGroupItem value="stock">在庫も登録</ToggleGroupItem>
-              <ToggleGroupItem value="item">品物だけ</ToggleGroupItem>
-            </ToggleGroup>
-            {form.itemOnly && <p className="mt-1 text-base text-muted-foreground">在庫の数は増えません。買い物リストの候補とジャンルに使います。</p>}
-          </GroupField>
-        </div>
-
-        <div className="mt-4">
-          <Field label="品物名" htmlFor="item-new-name" error={errors.name} errorId="item-new-name-err">
-            <Input
-              ref={nameRef}
-              id="item-new-name"
-              value={form.name}
-              autoComplete="off"
-              aria-invalid={errors.name ? true : undefined}
-              aria-describedby={errors.name ? "item-new-name-err" : undefined}
-              onKeyDown={(e) => {
-                // 変換の確定の return も、return での送信もしない(候補を選ぶ前に登録されるのを防ぐ)
-                if (e.key === "Enter") e.preventDefault();
-              }}
-              onCompositionStart={() => {
-                composing.current = true;
-              }}
-              onCompositionEnd={(e) => {
-                composing.current = false;
-                setQuery(e.currentTarget.value);
-              }}
-              onChange={(e) => {
-                set({ name: e.target.value, picked: null });
-                setErrors((x) => ({ ...x, name: undefined }));
-                if (!composing.current && !(e.nativeEvent as InputEvent).isComposing) setQuery(e.target.value);
-              }}
-            />
-          </Field>
-          <p className="sr-only" aria-live="polite">
-            {showCandidates && matches.length > 0 ? `候補 ${matches.length}件` : ""}
-          </p>
-          {showCandidates && (
-            <Card as="section" className="mt-2 p-0 md:p-0" aria-label="品物名の候補">
-              {matches.length === 0 ? (
-                <p className="px-4 py-3 text-base text-muted-foreground">候補はありません。このまま新しい品物として登録できます。</p>
-              ) : (
-                <ul>
-                  {matches.map((c) => (
-                    <li key={c.id} className="border-t border-border first:border-t-0">
-                      <button
-                        type="button"
-                        className="flex min-h-12 w-full items-center justify-between gap-3 px-4 text-left text-lg font-strong text-foreground outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring active:bg-accent"
-                        onClick={() => pick(c)}
-                      >
-                        <span className="min-w-0 break-words">{c.name}</span>
-                        {c.itemKind !== form.kind && <Badge variant="muted">{KIND_LABEL[c.itemKind]}</Badge>}
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </Card>
-          )}
-
-          {!form.itemOnly && (
-            <>
-              <div className="mt-4" data-tracking-group="">
-                <GroupField label="管理のしかた" error={errors.tracking} errorId="item-new-tracking-err">
-                  <ToggleGroup
-                    aria-label="管理のしかた"
-                    value={[form.tracking]}
-                    onValueChange={(v) => {
-                      if ((v[0] === "count" || v[0] === "level") && v[0] !== form.tracking) {
-                        set({ tracking: v[0], restock: defaultRestockForm(v[0]) });
-                        setErrors((x) => ({ ...x, tracking: undefined, unit: undefined, restock: undefined }));
-                      }
-                    }}
-                  >
-                    <ToggleGroupItem value="count">数で管理</ToggleGroupItem>
-                    <ToggleGroupItem value="level">残量で管理</ToggleGroupItem>
-                  </ToggleGroup>
-                </GroupField>
-              </div>
-
-              {form.tracking === "count" ? (
-                <>
-                  <div className="mt-4">
-                    <GroupField label="個数">
-                      <QtyField
-                        id="item-new-qty"
-                        label="個数"
-                        value={form.qty}
-                        unit={unitName}
-                        steppers={countable}
-                        error={errors.qty}
-                        onChange={(qty) => {
-                          set({ qty });
-                          setErrors((x) => ({ ...x, qty: undefined }));
-                        }}
-                        onBlur={() => {
-                          const r = parseQuantity(form.qty, "positive");
-                          if (r.ok) set({ qty: formatQuantity(r.value) });
-                        }}
-                        onStep={step}
-                      />
-                    </GroupField>
-                  </div>
-                  <div className="mt-4" data-unit-group="">
-                    <GroupField label="単位" error={errors.unit} errorId="item-new-unit-err">
-                      <ToggleGroup
-                        aria-label="単位"
-                        value={form.unitId ? [form.unitId] : []}
-                        onValueChange={(v) => {
-                          if (v[0]) {
-                            set({ unitId: v[0] });
-                            setErrors((x) => ({ ...x, unit: undefined }));
-                          }
-                        }}
-                      >
-                        {lookup.units.map((u) => (
-                          <ToggleGroupItem key={u.id} value={u.id}>
-                            {u.name}
-                          </ToggleGroupItem>
-                        ))}
-                      </ToggleGroup>
-                    </GroupField>
-                  </div>
-                </>
-              ) : (
-                <fieldset className="mt-4">
-                  <legend className="mb-1 text-base font-strong">残量</legend>
-                  <ToggleGroup aria-label="残量" value={[form.level]} onValueChange={(v) => v[0] && set({ level: v[0] as StockLevel })}>
-                    {(["full", "low", "out"] as const).map((l) => (
-                      <ToggleGroupItem key={l} value={l} aria-label={`残量 ${LEVEL_SYMBOL[l]}`}>
-                        {LEVEL_SYMBOL[l]}
-                      </ToggleGroupItem>
-                    ))}
-                  </ToggleGroup>
-                </fieldset>
-              )}
-            </>
-          )}
-        </div>
-
-        <div className="mt-4">
-          {form.kind === "food" ? (
-            <Field label="ジャンル" htmlFor="item-new-genre" error={errors.genre} errorId="item-new-genre-err">
-              <NativeSelect
-                id="item-new-genre"
-                value={form.genreId}
-                aria-invalid={errors.genre ? true : undefined}
-                aria-describedby={errors.genre ? "item-new-genre-err" : undefined}
-                onChange={(e) => {
-                  const genreId = e.target.value;
-                  set({
-                    genreId,
-                    // 候補を選んだあとは、場所を変えない。そうでなければジャンルの既定の場所
-                    locationId: form.picked ? form.locationId : (genreId ? (defaultLocationForGenre(genreId, data) ?? "") : ""),
-                  });
-                  setErrors((x) => ({ ...x, genre: undefined }));
+      {offline && <OfflineCard className="mt-3" />}
+      <form id="item-new-form" onSubmit={submit} noValidate className="mt-4">
+        <GroupSection note={form.itemOnly ? "在庫の数は増えません。買い物リストの候補とジャンルに使います。" : undefined}>
+          <Group>
+            <GroupField label="種類">
+              <ToggleGroup
+                aria-label="品物の種類"
+                value={[form.kind]}
+                onValueChange={(v) => {
+                  if ((v[0] === "food" || v[0] === "supply") && v[0] !== form.kind) {
+                    // 種別を変えると、管理のしかたは種別の既定に戻り、ジャンル・場所・期限が空に戻る(OD-stock-uiux-50 (5))
+                    set({
+                      kind: v[0], tracking: defaultTracking(v[0]), restock: defaultRestockForm(defaultTracking(v[0])), genreId: "", locationId: "", expires: "", supplyGenre: "", note: "", picked: null,
+                    });
+                    setErrors({});
+                  }
                 }}
               >
-                <option value="">選んでください</option>
-                {lookup.genres.map((g) => (
-                  <option key={g.id} value={g.id}>
-                    {g.name}
-                  </option>
-                ))}
-              </NativeSelect>
-            </Field>
-          ) : (
-            <SupplyGenreField id="item-new-genre" value={form.supplyGenre} onChange={(supplyGenre) => set({ supplyGenre })} candidates={supplyCandidates} />
-          )}
-          {!form.itemOnly && (
-            <>
-              {form.kind === "food" && (
-                <div className="mt-4">
-                  <GroupField label="場所">
-                    <ToggleGroup aria-label="場所" value={form.locationId ? [form.locationId] : []} onValueChange={(v) => v[0] && set({ locationId: v[0] })}>
-                      {lookup.locations.map((l) => (
-                        <ToggleGroupItem key={l.id} value={l.id}>
-                          {l.name}
-                        </ToggleGroupItem>
+                <ToggleGroupItem value="food">食材</ToggleGroupItem>
+                <ToggleGroupItem value="supply">日用品</ToggleGroupItem>
+              </ToggleGroup>
+            </GroupField>
+            <GroupField label="登録するもの">
+              <ToggleGroup
+                aria-label="登録するもの"
+                value={[form.itemOnly ? "item" : "stock"]}
+                onValueChange={(v) => {
+                  if (!v[0]) return;
+                  set({ itemOnly: v[0] === "item" });
+                  setErrors({});
+                }}
+              >
+                <ToggleGroupItem value="stock">在庫も</ToggleGroupItem>
+                <ToggleGroupItem value="item">品物だけ</ToggleGroupItem>
+              </ToggleGroup>
+            </GroupField>
+          </Group>
+        </GroupSection>
+
+        <GroupSection note="絵は名前から自動で付きます。">
+          <Group>
+            <div>
+              <div className="flex min-h-15 items-center gap-2.5 pr-3.5">
+                <Pic size="lg">{itemEmoji(form.name, genreName, form.kind)}</Pic>
+                <Label htmlFor="item-new-name" className="sr-only">
+                  品物名
+                </Label>
+                <Input
+                  bare
+                  ref={nameRef}
+                  id="item-new-name"
+                  className="text-xl font-strong"
+                  placeholder="品物名"
+                  value={form.name}
+                  autoComplete="off"
+                  aria-invalid={errors.name ? true : undefined}
+                  aria-describedby={errors.name ? "item-new-name-err" : undefined}
+                  onKeyDown={(e) => {
+                    // 変換の確定の return も、return での送信もしない(候補を選ぶ前に登録されるのを防ぐ)
+                    if (e.key === "Enter") e.preventDefault();
+                  }}
+                  onCompositionStart={() => {
+                    composing.current = true;
+                  }}
+                  onCompositionEnd={(e) => {
+                    composing.current = false;
+                    setQuery(e.currentTarget.value);
+                  }}
+                  onChange={(e) => {
+                    set({ name: e.target.value, picked: null });
+                    setErrors((x) => ({ ...x, name: undefined }));
+                    if (!composing.current && !(e.nativeEvent as InputEvent).isComposing) setQuery(e.target.value);
+                  }}
+                />
+              </div>
+              {errors.name && (
+                <p id="item-new-name-err" className="pr-3.5 pb-2.5 type-note text-destructive">
+                  {errors.name}
+                </p>
+              )}
+              <p className="sr-only" aria-live="polite">
+                {showCandidates && matches.length > 0 ? `候補 ${matches.length}件` : ""}
+              </p>
+              {showCandidates && (
+                <section aria-label="品物名の候補" className="mr-3.5 mb-3 rounded-field bg-grouped px-3">
+                  {matches.length === 0 ? (
+                    <p className="py-2.5 type-note text-muted-foreground">候補はありません。このまま新しい品物として登録できます。</p>
+                  ) : (
+                    <ul className="divide-y divide-border">
+                      {matches.map((c) => (
+                        <li key={c.id}>
+                          <button
+                            type="button"
+                            className="press flex min-h-11 w-full items-center gap-2.5 text-left text-base text-foreground outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+                            onClick={() => pick(c)}
+                          >
+                            <Pic size="sm">{itemEmoji(c.name, lookup.genreName(c), c.itemKind)}</Pic>
+                            <span className="min-w-0 flex-1 break-words">{c.name}</span>
+                            {c.itemKind !== form.kind && <span className="text-xs text-muted-foreground">{KIND_LABEL[c.itemKind]}</span>}
+                          </button>
+                        </li>
                       ))}
-                    </ToggleGroup>
-                  </GroupField>
-                </div>
+                    </ul>
+                  )}
+                </section>
               )}
-              <Field label="購入日" htmlFor="item-new-purchased">
-                <Input id="item-new-purchased" type="date" value={form.purchased} onChange={(e) => set({ purchased: e.target.value })} />
+            </div>
+            {form.kind === "food" ? (
+              <Field label="ジャンル" htmlFor="item-new-genre" error={errors.genre} errorId="item-new-genre-err">
+                <NativeSelect
+                  id="item-new-genre"
+                  value={form.genreId}
+                  aria-invalid={errors.genre ? true : undefined}
+                  aria-describedby={errors.genre ? "item-new-genre-err" : undefined}
+                  onChange={(e) => {
+                    const genreId = e.target.value;
+                    set({
+                      genreId,
+                      // 候補を選んだあとは、場所を変えない。そうでなければジャンルの既定の場所
+                      locationId: form.picked ? form.locationId : (genreId ? (defaultLocationForGenre(genreId, data) ?? "") : ""),
+                    });
+                    setErrors((x) => ({ ...x, genre: undefined }));
+                  }}
+                >
+                  <option value="">選んでください</option>
+                  {lookup.genres.map((g) => (
+                    <option key={g.id} value={g.id}>
+                      {g.name}
+                    </option>
+                  ))}
+                </NativeSelect>
               </Field>
-              {form.kind === "food" && form.tracking === "count" && (
-                <Field label="期限" htmlFor="item-new-expires">
-                  <div className="flex items-center gap-2">
-                    <Input id="item-new-expires" type="date" value={form.expires} onChange={(e) => set({ expires: e.target.value })} />
-                    <Button type="button" variant="ghost" size="text" onClick={() => set({ expires: "" })}>
-                      クリア
-                    </Button>
+            ) : (
+              <SupplyGenreField id="item-new-genre" value={form.supplyGenre} onChange={(supplyGenre) => set({ supplyGenre })} candidates={supplyCandidates} />
+            )}
+            {!form.itemOnly && (
+              <GroupField label="管理のしかた" error={errors.tracking} errorId="item-new-tracking-err" data-tracking-group="">
+                <ToggleGroup
+                  aria-label="管理のしかた"
+                  className="w-33"
+                  value={[form.tracking]}
+                  onValueChange={(v) => {
+                    if ((v[0] === "count" || v[0] === "level") && v[0] !== form.tracking) {
+                      set({ tracking: v[0], restock: defaultRestockForm(v[0]) });
+                      setErrors((x) => ({ ...x, tracking: undefined, unit: undefined, restock: undefined }));
+                    }
+                  }}
+                >
+                  <ToggleGroupItem value="count">数</ToggleGroupItem>
+                  <ToggleGroupItem value="level">残量</ToggleGroupItem>
+                </ToggleGroup>
+              </GroupField>
+            )}
+          </Group>
+        </GroupSection>
+
+        {!form.itemOnly && (
+          <>
+            <GroupSection title="在庫">
+              <Group>
+                {counting ? (
+                  <GroupField label="個数" error={errors.unit} errorId="item-new-unit-err">
+                    <QtyField
+                      id="item-new-qty"
+                      label="個数"
+                      value={form.qty}
+                      unit={
+                        <UnitSelect
+                          id="item-new-unit"
+                          aria-label="単位"
+                          value={form.unitId}
+                          units={lookup.units}
+                          aria-invalid={errors.unit ? true : undefined}
+                          aria-describedby={errors.unit ? "item-new-unit-err" : undefined}
+                          onPick={(unitId) => {
+                            set({ unitId });
+                            setErrors((x) => ({ ...x, unit: undefined }));
+                          }}
+                        />
+                      }
+                      steppers={countable}
+                      error={errors.qty}
+                      onChange={(qty) => {
+                        set({ qty });
+                        setErrors((x) => ({ ...x, qty: undefined }));
+                      }}
+                      onBlur={() => {
+                        const r = parseQuantity(form.qty, "positive");
+                        if (r.ok) set({ qty: formatQuantity(r.value) });
+                      }}
+                      onStep={step}
+                    />
+                  </GroupField>
+                ) : (
+                  <GroupField label="残量">
+                    <LevelSegments label="残量" value={form.level} onChange={(level) => set({ level })} />
+                  </GroupField>
+                )}
+                {form.kind === "food" && (
+                  <Field label="場所" htmlFor="item-new-place">
+                    <LocationSelect id="item-new-place" value={form.locationId || null} locations={lookup.locations} onPick={(locationId) => set({ locationId })} />
+                  </Field>
+                )}
+                {form.kind === "food" && counting && (
+                  <Field label="期限" htmlFor="item-new-expires">
+                    <DateField id="item-new-expires" value={form.expires} today={today} clearLabel="期限をクリア" onChange={(expires) => set({ expires })} />
+                  </Field>
+                )}
+                <Field label="購入日" htmlFor="item-new-purchased">
+                  <DateField id="item-new-purchased" value={form.purchased} today={today} onChange={(purchased) => purchased && set({ purchased })} />
+                </Field>
+              </Group>
+            </GroupSection>
+            <GroupSection>
+              <Group>
+                <RestockField key={form.tracking} idPrefix="item-new-restock" tracking={form.tracking} unit={unitName} value={form.restock} onChange={(restock) => set({ restock })} />
+                {form.kind === "supply" && (
+                  <div className="py-2.5 pr-3.5">
+                    <Label htmlFor="item-new-note" className="mb-1">
+                      備考
+                    </Label>
+                    <Textarea id="item-new-note" className="min-h-14" value={form.note} onChange={(e) => set({ note: e.target.value })} />
                   </div>
-                </Field>
-              )}
-              <RestockField idPrefix="item-new-restock" tracking={form.tracking} unit={unitName} value={form.restock} onChange={(restock) => set({ restock })} />
-              {form.kind === "supply" && (
-                <Field label="備考" htmlFor="item-new-note">
-                  <Textarea id="item-new-note" value={form.note} onChange={(e) => set({ note: e.target.value })} />
-                </Field>
-              )}
-            </>
-          )}
-        </div>
+                )}
+              </Group>
+            </GroupSection>
+          </>
+        )}
       </form>
     </Frame>
   );
 }
-

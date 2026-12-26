@@ -10,7 +10,7 @@ export function MemberErrorView() {
   return (
     <EntryFrame>
       <NameRow />
-      <h1 className="mt-6 text-2xl font-heading">つながりませんでした</h1>
+      <h1 className="mt-6 text-center type-title">つながりませんでした</h1>
       <p className="mt-4 text-base text-foreground">
         通信できなかったため、世帯を確かめられませんでした。電波のよい場所で、もう一度お試しください。
       </p>

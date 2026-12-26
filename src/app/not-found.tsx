@@ -9,13 +9,13 @@ export default function NotFound() {
     <>
       <BackHeader />
       <Main>
-        <h1 className="text-2xl font-bold">ページが見つかりません</h1>
-        <p className="text-base text-muted-foreground">
+        <h1 className="type-title">ページが見つかりません</h1>
+        <p className="mt-2 text-sm text-muted-foreground">
           アドレスがまちがっているか、ページが移動しました。
         </p>
         <Link
           href="/"
-          className="mt-4 inline-flex min-h-11 items-center text-base text-foreground underline"
+          className="mt-4 inline-flex min-h-11 items-center press text-base text-accent-strong no-underline"
         >
           トップへもどる
         </Link>

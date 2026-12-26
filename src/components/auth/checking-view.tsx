@@ -29,7 +29,7 @@ export function CheckingView() {
           も
         </span>
         <h1 className="mt-6 text-xl font-heading">もっちりファミリー</h1>
-        {slow ? <p className="mt-4 text-base text-muted-foreground">確かめています…</p> : null}
+        {slow ? <p className="mt-4 text-sm text-muted-foreground">確かめています…</p> : null}
       </div>
     </main>
   );

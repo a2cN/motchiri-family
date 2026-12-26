@@ -80,7 +80,7 @@ export async function writeMemo(page: Page, info: TestInfo, text: string) {
   await memoBox(page).fill(text);
   if (separate) {
     await page.getByRole("link", { name: /もどる/ }).click();
-    await expect(page.locator("h1")).toHaveText("買い物リスト");
+    await expect(page.locator("h1")).toHaveText("買い物");
   }
 }
 
