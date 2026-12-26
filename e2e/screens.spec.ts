@@ -33,7 +33,7 @@ const screens: Screen[] = [
   {
     name: "login",
     status: 200,
-    h1: "ログイン",
+    h1: "もっちりファミリー",
     prepare: async (page) => {
       await page.goto("");
       await expectAuthState(page, "signed-out");
@@ -42,7 +42,7 @@ const screens: Screen[] = [
   {
     name: "login-error",
     status: 200,
-    h1: "ログイン",
+    h1: "もっちりファミリー",
     prepare: async (page) => {
       await page.goto("");
       await expectAuthState(page, "signed-out");
@@ -54,7 +54,7 @@ const screens: Screen[] = [
   {
     name: "login-logged-out",
     status: 200,
-    h1: "ログイン",
+    h1: "もっちりファミリー",
     prepare: async (page) => {
       await login(page, "A1");
       await page.getByRole("button", { name: "ログアウト" }).click();
@@ -84,7 +84,7 @@ const screens: Screen[] = [
   {
     name: "stock",
     status: 200,
-    h1: "もっちり倉庫",
+    h1: "食材",
     prepare: async (page) => {
       await loggedIn("stock/", 200)(page);
       // 世帯 A には品物が無い: 読み込みが終わって、空の状態が出る
@@ -129,9 +129,9 @@ test("トップに登録の数だけ入口があり、倉庫へ移って、ト�
   await expect(tiles).toHaveCount(portalModules.length);
   await page.getByRole("link", { name: "もっちり倉庫" }).click();
   await expect(page).toHaveURL(/\/motchiri-family\/stock\/$/);
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("もっちり倉庫");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("食材");
   await expect(page.getByRole("heading", { level: 2 })).toHaveText("食材の在庫はありません");
-  await page.getByRole("link", { name: "トップ" }).first().click(); // iPad 横はサイドバーとヘッダーの両方に「‹ トップ」(正典)
+  await page.getByRole("link", { name: "トップ", exact: true }).first().click(); // iPad 横はサイドバーとヘッダーの両方に「‹ トップ」(正典)
   await expect(page).toHaveURL(/\/motchiri-family\/$/);
 });
 
@@ -139,7 +139,7 @@ test("見つからない画面から、トップへもどれる", async ({ page 
   await login(page, "A1");
   await page.goto("nai/");
   await expectAuthState(page, "ready");
-  await page.getByRole("link", { name: "トップへもどる" }).click();
+  await page.getByRole("link", { name: "トップ", exact: true }).click();
   await expect(page).toHaveURL(/\/motchiri-family\/$/);
 });
 

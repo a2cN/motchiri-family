@@ -3,10 +3,12 @@
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { expiryStatus, expiryWord } from "@/modules/stock/dates";
+import { itemEmoji } from "@/modules/stock/emoji";
 import { trackingDefaults, totalQuantity } from "@/modules/stock/items";
 import { toRestockUi } from "@/modules/stock/restock";
 import { LEVEL_SYMBOL } from "@/modules/stock/levels";
@@ -14,18 +16,21 @@ import { formatQuantity, parseQuantity, stepQuantity } from "@/modules/stock/qua
 import { backHrefForEdit, parseItemEditQuery } from "@/modules/stock/routes";
 import { supplyGenres } from "@/modules/stock/supply";
 import type { Item, ItemStock, StockData, StockLevel } from "@/modules/stock/types";
+import { cn } from "cn";
 import {
-  Field, GroupField, MSG_OFFLINE, NativeSelect, OfflineCard, QUANTITY_ERROR, QtyField, StateCard, SupplyGenreField, loadStateBody, notify,
+  DateField, DisclosureRow, Field, GroupField, LevelSegments, LocationSelect, MSG_OFFLINE, NativeSelect, OfflineCard, QUANTITY_ERROR, QtyField, StateCard, SupplyGenreField,
+  UnitSelect, loadStateBody, notify,
 } from "./bits";
-import { Card } from "./card";
+import { Group, GroupSection } from "./card";
 import { Frame } from "./frame";
+import { Pic } from "./icons";
 import { useLookup } from "./lookup";
 import { RestockField, defaultRestockForm, restockUiFromForm, toRestockForm, type RestockForm } from "./restock-field";
 import { useStock } from "./stock-provider";
 
-// 品物の編集(docs/design/stock/ の品物の編集 + docs/design/stock-master/ + docs/design/stock-supply/)。カード4つ: 品物 / 管理のしかた / いつもの / 在庫(残量)。
-// 日用品: 品物のカードにジャンル(入力欄 + 候補)と備考、在庫は数だけの 1 ブロック、残量に場所は無い。
-// 保存のボタンは無い(品物名はフォーカスが外れたとき、チップは押したとき)。管理のしかたを変えるときだけパネルの「変える」で確定する。
+// 品物の編集(正典 docs/design/ui-refresh/)。上から: 絵と品物名 / 在庫(残量)/ 品物の設定 / 削除。
+// 日用品: 設定にジャンル(入力欄 + 候補)と備考、在庫は数だけの 1 行、残量に場所は無い。
+// 保存のボタンは無い(品物名はフォーカスが外れたとき、ほかは選んだとき)。管理のしかたを変えるときだけパネルの「変える」で確定する。
 // 開く品物は ?id=、来た元は &from=stock|supply|items(30_architecture.md D-18・M-11・S-10。組み立てと読み取りは routes.ts)。
 
 export function ItemEditView() {
@@ -48,14 +53,14 @@ export function ItemEditView() {
   } else if (!item) {
     body = (
       <StateCard title="品物がありません" className="mt-4">
-        {from === "items" ? "「‹ もどる」から、品物の一覧に戻ってください。" : from === "supply" ? "「‹ もどる」から、日用品の一覧に戻ってください。" : "「‹ もどる」から、食材の一覧に戻ってください。"}
+        {from === "items" ? "左上の「‹」から、品物の一覧に戻ってください。" : from === "supply" ? "左上の「‹」から、日用品の一覧に戻ってください。" : "左上の「‹」から、食材の一覧に戻ってください。"}
       </StateCard>
     );
   } else {
     body = <Editor key={item.id} item={item} data={data} offline={offline} back={back} onLeave={() => setLeaving(true)} />;
   }
   return (
-    <Frame back="list" backHref={back} active={from} title="品物の編集">
+    <Frame backHref={back} active={from} title="品物の編集" titleHidden surface="grouped" headerNote="自動で保存">
       {body}
     </Frame>
   );
@@ -79,70 +84,64 @@ function Editor({ item, data, offline, back, onLeave }: { item: Item; data: Stoc
     notify(handle.label, { label: "元に戻す", onClick: handle.undo });
   };
 
+  const stocks = data.stocks.filter((s) => s.itemId === item.id);
+  const isCount = item.tracking === "count";
+  const unit = lookup.unitName(item);
   return (
     <>
+      <NameField item={item} offline={offline} pic={itemEmoji(item.name, lookup.genreName(item), item.itemKind)} />
       {offline && <OfflineCard subject="品物と在庫" className="mt-4" />}
-      <div className="mt-4 md:grid md:grid-cols-2 md:items-start md:gap-x-6">
-        <div className="md:col-start-1 md:row-start-1">
-          <ItemCard item={item} data={data} offline={offline} lookup={lookup} />
-          <Card as="section" className="mt-4">
-            <h2 className="sr-only">管理のしかた</h2>
-            <fieldset className="mt-4 first:mt-0">
-              <legend className="mb-1 text-base font-strong">管理のしかた</legend>
-              <p className="text-base">いまは {item.tracking === "count" ? "数で管理" : "残量で管理"}</p>
-            </fieldset>
-            <RestockEditor item={item} unit={lookup.unitName(item)} offline={offline} />
-            {panel ? (
-              <TrackingPanel item={item} data={data} lookup={lookup} onClose={() => setPanel(false)} onDone={() => setPanel(false)} />
-            ) : (
-              <div className="mt-4">
-                <Button type="button" variant="ghost" className="-ml-4" aria-disabled={offline || undefined} onClick={guard(() => setPanel(true))}>
-                  {item.tracking === "count" ? "残量で管理に変える" : "数で管理に変える"}
-                </Button>
-              </div>
-            )}
-          </Card>
-          <Card as="section" className="mt-4">
-            <h2 className="sr-only">いつもの</h2>
-            <label className="flex min-h-14 items-center gap-3">
-              <Checkbox checked={item.isRegular} aria-disabled={offline || undefined} onCheckedChange={(v) => guard(() => store.setRegular(item.id, v === true))()} />
-              <span className="text-lg font-strong">いつもの</span>
-            </label>
-            <p className="text-base text-muted-foreground">在庫が無くても一覧に出て、買い物リストに載ります。</p>
-          </Card>
-        </div>
-        <section className="mt-6 md:col-start-2 md:row-span-2 md:row-start-1 md:mt-0">
-          {item.tracking === "count" && item.itemKind === "supply" ? (
-            <>
-              <h2 className="mb-3 text-lg font-heading">在庫</h2>
+      {isCount ? (
+        <GroupSection title="在庫" aside={`合計 ${formatQuantity(totalQuantity(item.id, data))}${unit}`} className="mt-5 first:mt-5">
+          <Group>
+            {item.itemKind === "supply" ? (
               <SupplyBlock item={item} data={data} offline={offline} lookup={lookup} />
-            </>
-          ) : item.tracking === "count" ? (
-            <>
-              <h2 className="mb-3 text-lg font-heading">在庫</h2>
-              <CountBlocks item={item} stocks={data.stocks.filter((s) => s.itemId === item.id)} offline={offline} lookup={lookup} />
-            </>
-          ) : (
-            <>
-              <h2 className="mb-3 text-lg font-heading">残量</h2>
-              <LevelCard item={item} offline={offline} lookup={lookup} />
-            </>
+            ) : stocks.length === 0 ? (
+              <p className="py-3 text-muted-foreground">在庫はありません</p>
+            ) : (
+              <CountBlocks item={item} stocks={stocks} offline={offline} lookup={lookup} />
+            )}
+          </Group>
+        </GroupSection>
+      ) : (
+        <GroupSection title="残量">
+          <LevelCard item={item} offline={offline} lookup={lookup} />
+        </GroupSection>
+      )}
+      <GroupSection title="品物の設定">
+        <Group>
+          <Field label="いつもの">
+            <Switch aria-label="いつもの" checked={item.isRegular} aria-disabled={offline || undefined} onCheckedChange={(v) => guard(() => store.setRegular(item.id, v))()} />
+          </Field>
+          <RestockEditor item={item} unit={unit} offline={offline} />
+          <GenreRow item={item} data={data} offline={offline} lookup={lookup} />
+          {isCount && (
+            <Field label="単位" htmlFor="edit-unit">
+              <UnitSelect id="edit-unit" value={item.unitId ?? ""} units={lookup.units} aria-disabled={offline || undefined} onPick={(id) => guard(() => store.setItemUnit(item.id, id))()} />
+            </Field>
           )}
-        </section>
-        <div className="mt-6 md:col-start-1 md:row-start-2">
-          <p className="text-base text-muted-foreground">在庫と買い物リストの項目も消えます。</p>
-          <Button type="button" variant="ghost" size="text" className="-ml-3 text-destructive" aria-disabled={offline || undefined} onClick={guard(remove)}>
-            品物を削除
-          </Button>
-        </div>
-      </div>
+          <DisclosureRow label="管理のしかた" value={isCount ? "数で管理" : "残量で管理"} open={panel} disabled={offline} onToggle={guard(() => setPanel(!panel))}>
+            <TrackingPanel item={item} data={data} lookup={lookup} onClose={() => setPanel(false)} onDone={() => setPanel(false)} />
+          </DisclosureRow>
+          <Field label="種別">
+            <span className="text-muted-foreground">{item.itemKind === "food" ? "食材" : "日用品"}</span>
+          </Field>
+          {item.itemKind === "supply" && <NoteField item={item} offline={offline} />}
+        </Group>
+        <p className="mx-4 mt-1.5 text-xs text-muted-foreground">「いつもの」は、買い物リストの「いつもの・減ったものを追加」で載ります。</p>
+      </GroupSection>
+      <GroupSection note="在庫と買い物リストからも消えます">
+        <Button type="button" variant="danger" className="w-full bg-card" aria-disabled={offline || undefined} onClick={guard(remove)}>
+          品物を削除
+        </Button>
+      </GroupSection>
     </>
   );
 }
 
-function ItemCard({ item, data, offline, lookup }: { item: Item; data: StockData; offline: boolean; lookup: Lookup }) {
+/** 絵と品物名。この画面の題名の代わり */
+function NameField({ item, offline, pic }: { item: Item; offline: boolean; pic: string }) {
   const { store } = useStock();
-  const guard = guardOf(offline);
   const [draft, setDraft] = useState(item.name);
   const [nameError, setNameError] = useState<string | null>(null);
   const focused = useRef(false);
@@ -150,24 +149,31 @@ function ItemCard({ item, data, offline, lookup }: { item: Item; data: StockData
   useEffect(() => {
     if (!focused.current) setDraft(item.name);
   }, [item.name]);
-  // 日用品のジャンル・備考も、保存された値(自分の保存・相手の変更)に追従する。相手の変更では候補も変わる(使われなくなった語は消える)
-  const [genreDraft, setGenreDraft] = useDraft(item.supplyGenre ?? "");
-  const [noteDraft, setNoteDraft] = useDraft(item.note ?? "");
-  const candidates = useMemo(() => supplyGenres(data), [data]);
   return (
-    <Card as="section">
-      <h2 className="sr-only">品物</h2>
-      <Field label="品物名" htmlFor="edit-name" error={nameError} errorId="edit-name-err">
+    <div className="mt-2 flex items-center gap-3 px-1">
+      <span className="flex size-15 shrink-0 items-center justify-center rounded-lg bg-card">
+        <Pic size="xl">{pic}</Pic>
+      </span>
+      <div className="min-w-0 flex-1">
+        <Label htmlFor="edit-name" className="text-xs text-muted-foreground">
+          品物名
+        </Label>
         <Input
+          bare
           id="edit-name"
+          className="rounded-none border-b border-input text-2xl font-heading"
           value={draft}
           maxLength={100}
           autoComplete="off"
+          enterKeyHint="done"
           readOnly={offline}
           aria-invalid={nameError ? true : undefined}
           aria-describedby={nameError ? "edit-name-err" : undefined}
           onFocus={() => {
             focused.current = true;
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && !e.nativeEvent.isComposing) e.currentTarget.blur();
           }}
           onChange={(e) => {
             setDraft(e.target.value);
@@ -181,54 +187,49 @@ function ItemCard({ item, data, offline, lookup }: { item: Item; data: StockData
             else setDraft(draft.trim());
           }}
         />
-      </Field>
-      <div className="mt-4">
-        <div className="text-base font-strong">種別</div>
-        <p className="text-base">{item.itemKind === "food" ? "食材" : "日用品"}</p>
+        {nameError && (
+          <p id="edit-name-err" className="mt-1 type-note text-destructive">
+            {nameError}
+          </p>
+        )}
       </div>
-      {item.itemKind === "food" ? (
-        <Field label="ジャンル" htmlFor="edit-genre">
-          <NativeSelect id="edit-genre" value={item.genreId ?? ""} aria-disabled={offline || undefined} onChange={(e) => guard(() => store.setItemGenre(item.id, e.target.value))()}>
-            {lookup.genres.map((g) => (
-              <option key={g.id} value={g.id}>
-                {g.name}
-              </option>
-            ))}
-          </NativeSelect>
-        </Field>
-      ) : (
-        <SupplyGenreField
-          id="edit-genre"
-          value={genreDraft}
-          readOnly={offline}
-          candidates={candidates}
-          onChange={setGenreDraft}
-          onCommit={(g) => !offline && store.setItemSupplyGenre(item.id, g)}
-        />
-      )}
-      {item.tracking === "count" && (
-        <GroupField label="単位">
-          <ToggleGroup aria-label="単位" value={item.unitId ? [item.unitId] : []} onValueChange={(v) => v[0] && guard(() => store.setItemUnit(item.id, v[0]))()}>
-            {lookup.units.map((u) => (
-              <ToggleGroupItem key={u.id} value={u.id}>
-                {u.name}
-              </ToggleGroupItem>
-            ))}
-          </ToggleGroup>
-        </GroupField>
-      )}
-      {item.itemKind === "supply" && (
-        <Field label="備考" htmlFor="edit-note">
-          <Textarea
-            id="edit-note"
-            value={noteDraft}
-            readOnly={offline}
-            onChange={(e) => setNoteDraft(e.target.value)}
-            onBlur={() => !offline && store.setItemNote(item.id, noteDraft)}
-          />
-        </Field>
-      )}
-    </Card>
+    </div>
+  );
+}
+
+/** ジャンル。食材はマスタから選ぶ、日用品は自由入力 + 候補 */
+function GenreRow({ item, data, offline, lookup }: { item: Item; data: StockData; offline: boolean; lookup: Lookup }) {
+  const { store } = useStock();
+  const guard = guardOf(offline);
+  // 日用品のジャンルも、保存された値(自分の保存・相手の変更)に追従する。相手の変更では候補も変わる(使われなくなった語は消える)
+  const [draft, setDraft] = useDraft(item.supplyGenre ?? "");
+  const candidates = useMemo(() => supplyGenres(data), [data]);
+  if (item.itemKind === "supply") {
+    return <SupplyGenreField id="edit-genre" value={draft} readOnly={offline} candidates={candidates} onChange={setDraft} onCommit={(g) => !offline && store.setItemSupplyGenre(item.id, g)} />;
+  }
+  return (
+    <Field label="ジャンル" htmlFor="edit-genre">
+      <NativeSelect id="edit-genre" value={item.genreId ?? ""} aria-disabled={offline || undefined} onChange={(e) => guard(() => store.setItemGenre(item.id, e.target.value))()}>
+        {lookup.genres.map((g) => (
+          <option key={g.id} value={g.id}>
+            {g.name}
+          </option>
+        ))}
+      </NativeSelect>
+    </Field>
+  );
+}
+
+function NoteField({ item, offline }: { item: Item; offline: boolean }) {
+  const { store } = useStock();
+  const [draft, setDraft] = useDraft(item.note ?? "");
+  return (
+    <div className="py-2.5 pr-3.5">
+      <Label htmlFor="edit-note" className="mb-1">
+        備考
+      </Label>
+      <Textarea id="edit-note" className="min-h-14" value={draft} readOnly={offline} onChange={(e) => setDraft(e.target.value)} onBlur={() => !offline && store.setItemNote(item.id, draft)} />
+    </div>
   );
 }
 
@@ -305,49 +306,36 @@ function TrackingPanel({
   };
 
   return (
-    <div className="mt-4 rounded-lg bg-muted p-4">
-      <div ref={bodyRef} tabIndex={-1} className="text-base outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
+    <div className="rounded-field bg-grouped px-3 py-2.5">
+      <div ref={bodyRef} tabIndex={-1} className="type-note outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
+        <strong className="block text-sm font-strong">{toLevel ? "残量で管理に変える" : "数で管理に変える"}</strong>
         {toLevel
           ? `在庫 ${stocks.length}件(合計 ${formatQuantity(totalQuantity(item.id, data))} ${lookup.unitName(item)})は消えて、残量になります。`
           : `今の残量(${LEVEL_SYMBOL[item.stockLevel ?? "full"]})の代わりに、数を入れます。`}
       </div>
-      {toLevel ? (
-        <fieldset className="mt-4 first:mt-0">
-          <legend className="mb-1 text-base font-strong">残量</legend>
-          <ToggleGroup aria-label="変えたあとの残量" value={[level]} onValueChange={(v) => v[0] && setLevel(v[0] as StockLevel)}>
-            {(["full", "low", "out"] as const).map((l) => (
-              <ToggleGroupItem key={l} value={l} aria-label={`残量 ${LEVEL_SYMBOL[l]}`}>
-                {LEVEL_SYMBOL[l]}
-              </ToggleGroupItem>
-            ))}
-          </ToggleGroup>
-        </fieldset>
-      ) : (
-        <>
-          <GroupField label="単位" error={unitError ? "単位を選んでください" : null} errorId="edit-panel-unit-err">
-            <ToggleGroup
-              aria-label="パネルの単位"
-              value={unitId ? [unitId] : []}
-              onValueChange={(v) => {
-                if (v[0]) {
-                  setUnitId(v[0]);
-                  setUnitError(false);
-                }
-              }}
-            >
-              {lookup.units.map((u) => (
-                <ToggleGroupItem key={u.id} value={u.id}>
-                  {u.name}
-                </ToggleGroupItem>
-              ))}
-            </ToggleGroup>
+      <Group className="mt-2.5 pl-3">
+        {toLevel ? (
+          <GroupField label="残量">
+            <LevelSegments label="変えたあとの残量" value={level} onChange={setLevel} />
           </GroupField>
-          <GroupField label="個数">
+        ) : (
+          <GroupField label="個数" error={unitError ? "単位を選んでください" : null} errorId="edit-panel-unit-err">
             <QtyField
               id="edit-panel-qty"
               label="個数"
               value={qty.text}
-              unit={unit?.name ?? ""}
+              unit={
+                <UnitSelect
+                  aria-label="パネルの単位"
+                  value={unitId ?? ""}
+                  units={lookup.units}
+                  aria-invalid={unitError || undefined}
+                  onPick={(id) => {
+                    setUnitId(id);
+                    setUnitError(false);
+                  }}
+                />
+              }
               steppers={unit?.isCountable ?? true}
               error={qty.error}
               onChange={(text) => setQty({ text, error: null })}
@@ -358,14 +346,14 @@ function TrackingPanel({
               }}
             />
           </GroupField>
-        </>
-      )}
-      <RestockField idPrefix="edit-panel-restock" tracking={toLevel ? "level" : "count"} unit={unit?.name ?? ""} value={restock} onChange={setRestock} />
-      <div className="mt-4 flex items-center gap-2">
-        <Button type="button" onClick={apply}>
+        )}
+        <RestockField defaultOpen idPrefix="edit-panel-restock" tracking={toLevel ? "level" : "count"} unit={unit?.name ?? ""} value={restock} onChange={setRestock} />
+      </Group>
+      <div className="mt-3 flex items-center gap-2">
+        <Button type="button" className="h-11" onClick={apply}>
           変える
         </Button>
-        <Button type="button" variant="ghost" onClick={onClose}>
+        <Button type="button" variant="ghost" size="text" onClick={onClose}>
           やめる
         </Button>
       </div>
@@ -390,18 +378,12 @@ function CountBlocks({ item, stocks, offline, lookup }: { item: Item; stocks: It
     if (a.expiresOn !== b.expiresOn && a.expiresOn !== null && b.expiresOn !== null) return a.expiresOn < b.expiresOn ? -1 : 1;
     return a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : a.id < b.id ? -1 : 1;
   });
-  if (sorted.length === 0) return <p className="text-base text-muted-foreground">在庫はありません</p>;
-  return (
-    <ul>
-      {sorted.map((s) => (
-        <StockBlock key={s.id} stock={s} item={item} offline={offline} lookup={lookup} />
-      ))}
-    </ul>
-  );
+  return sorted.map((s) => <StockBlock key={s.id} stock={s} item={item} offline={offline} lookup={lookup} />);
 }
 
 function StockBlock({ stock, item, offline, lookup }: { stock: ItemStock; item: Item; offline: boolean; lookup: Lookup }) {
-  const { store } = useStock();
+  const { store, snapshot } = useStock();
+  const { today } = snapshot;
   const guard = guardOf(offline);
   const [draft, setDraft] = useState<{ text: string; error: string | null } | null>(null);
   const shown = draft ?? { text: formatQuantity(stock.quantity), error: null };
@@ -419,110 +401,65 @@ function StockBlock({ stock, item, offline, lookup }: { stock: ItemStock; item: 
     setDraft(null);
     if (r.value !== stock.quantity) withUndo(store.setQuantity(stock.id, r.value));
   };
+  const status = expiryStatus(stock.expiresOn, today);
   return (
-    <li>
-      <Card as="section" className="mt-4 first:mt-0">
-        <div className="flex items-center justify-between gap-3">
-          <h3 className="text-lg font-strong break-words">
-            {item.name}
-            <span className="font-normal">({place})</span>
-          </h3>
-          <Button
-            type="button"
-            variant="ghost"
-            size="text"
-            aria-label={`${item.name}(${place})を使い切り`}
-            aria-disabled={offline || undefined}
-            onClick={guard(() => withUndo(store.useUp(stock.id)))}
-          >
-            使い切り
-          </Button>
-        </div>
-        <GroupField label="数">
-          <QtyField
-            id={`edit-stock-${stock.id}`}
-            label={`${item.name}の数`}
-            value={shown.text}
-            unit={unit}
-            steppers={countable}
-            readOnly={offline}
-            error={shown.error}
-            onChange={(text) => setDraft({ text, error: null })}
-            onBlur={commit}
-            onStep={(delta) => guard(() => withUndo(store.setQuantity(stock.id, stepQuantity(stock.quantity, delta, "list"))))()}
-          />
-        </GroupField>
-        <GroupField label="場所">
-          <ToggleGroup
-            aria-label={`${item.name}の場所`}
-            value={stock.locationId ? [stock.locationId] : []}
-            onValueChange={(v) => v[0] && guard(() => store.patchStock(stock.id, { locationId: v[0] }))()}
-          >
-            {lookup.locations.map((l) => (
-              <ToggleGroupItem key={l.id} value={l.id}>
-                {l.name}
-              </ToggleGroupItem>
-            ))}
-          </ToggleGroup>
-        </GroupField>
-        <Field label="期限" htmlFor={`edit-exp-${stock.id}`}>
-          <div className="flex items-center gap-2">
-            <Input
-              id={`edit-exp-${stock.id}`}
-              type="date"
-              value={stock.expiresOn ?? ""}
-              readOnly={offline}
-              onChange={(e) => (offline ? notify(MSG_OFFLINE) : store.patchStock(stock.id, { expiresOn: e.target.value || null }))}
-            />
-            <Button
-              type="button"
-              variant="ghost"
-              size="text"
-              aria-label={`${item.name}(${place})の期限をクリア`}
-              aria-disabled={offline || undefined}
-              onClick={guard(() => store.patchStock(stock.id, { expiresOn: null }))}
-            >
-              クリア
-            </Button>
-          </div>
-        </Field>
-      </Card>
-    </li>
+    <div role="group" aria-label={`${item.name}(${place})`} data-stock-block="" className="py-1 pr-3.5">
+      <div className="flex items-center justify-between gap-3">
+        <QtyField
+          id={`edit-stock-${stock.id}`}
+          label={`${item.name}の数`}
+          value={shown.text}
+          unit={unit}
+          steppers={countable}
+          readOnly={offline}
+          error={shown.error}
+          onChange={(text) => setDraft({ text, error: null })}
+          onBlur={commit}
+          onStep={(delta) => guard(() => withUndo(store.setQuantity(stock.id, stepQuantity(stock.quantity, delta, "list"))))()}
+        />
+        <Button type="button" variant="ghost" size="text" className="-mr-2" aria-label={`${item.name}(${place})を使い切り`} aria-disabled={offline || undefined} onClick={guard(() => withUndo(store.useUp(stock.id)))}>
+          使い切り
+        </Button>
+      </div>
+      <div className="flex flex-wrap items-center gap-x-4">
+        <LocationSelect
+          align="start"
+          aria-label={`${item.name}の場所`}
+          value={stock.locationId}
+          locations={lookup.locations}
+          aria-disabled={offline || undefined}
+          onPick={(id) => guard(() => store.patchStock(stock.id, { locationId: id }))()}
+        />
+        <DateField
+          align="start"
+          id={`edit-exp-${stock.id}`}
+          aria-label="期限"
+          value={stock.expiresOn ?? ""}
+          today={today}
+          readOnly={offline}
+          clearLabel={`${item.name}(${place})の期限をクリア`}
+          onChange={(v) => guard(() => store.patchStock(stock.id, { expiresOn: v || null }))()}
+        />
+        {status !== "none" && <span className={cn("type-note font-strong", status === "expired" ? "text-destructive" : "text-warn-foreground")}>{expiryWord(stock.expiresOn, today)}</span>}
+      </div>
+    </div>
   );
 }
 
 function LevelCard({ item, offline, lookup }: { item: Item; offline: boolean; lookup: Lookup }) {
   const { store } = useStock();
   const guard = guardOf(offline);
-  const level: StockLevel = item.stockLevel ?? "full";
   return (
-    <Card as="section">
-      <fieldset>
-        <legend className="mb-1 text-base font-strong">残量</legend>
-        <ToggleGroup aria-label="残量" value={[level]} onValueChange={(v) => v[0] && guard(() => store.setLevel(item.id, v[0] as StockLevel))()}>
-          {(["full", "low", "out"] as const).map((l) => (
-            <ToggleGroupItem key={l} value={l} aria-label={`残量 ${LEVEL_SYMBOL[l]}`}>
-              {LEVEL_SYMBOL[l]}
-            </ToggleGroupItem>
-          ))}
-        </ToggleGroup>
-      </fieldset>
+    <Group>
+      <GroupField label="今の残量">
+        <LevelSegments label="残量" value={item.stockLevel ?? "full"} onChange={(l) => guard(() => store.setLevel(item.id, l))()} />
+      </GroupField>
       {item.itemKind === "food" && (
-        <GroupField label="場所">
-          <ToggleGroup
-            aria-label={`${item.name}の場所`}
-            value={item.locationId ? [item.locationId] : []}
-            onValueChange={(v) => v[0] && guard(() => store.setItemLocation(item.id, v[0]))()}
-          >
-            {lookup.locations.map((l) => (
-              <ToggleGroupItem key={l.id} value={l.id}>
-                {l.name}
-              </ToggleGroupItem>
-            ))}
-          </ToggleGroup>
-        </GroupField>
+        <Field label="場所" htmlFor="edit-place">
+          <LocationSelect id="edit-place" aria-label={`${item.name}の場所`} value={item.locationId} locations={lookup.locations} aria-disabled={offline || undefined} onPick={(id) => guard(() => store.setItemLocation(item.id, id))()} />
+        </Field>
       )}
-    </Card>
+    </Group>
   );
 }
 
@@ -544,8 +481,6 @@ function SupplyBlock({ item, data, offline, lookup }: { item: Item; data: StockD
     if (r.value !== total) withUndo(store.setSupplyQuantity(item.id, r.value));
   };
   return (
-    <Card as="section">
-      <h3 className="text-lg font-strong break-words">{item.name}</h3>
       <GroupField label="数">
         <QtyField
           id={`edit-stock-${item.id}`}
@@ -567,6 +502,5 @@ function SupplyBlock({ item, data, offline, lookup }: { item: Item; data: StockD
           }
         />
       </GroupField>
-    </Card>
   );
 }

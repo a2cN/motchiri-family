@@ -46,7 +46,7 @@ test("タブ: 足す・切り替える・名前を変える・消す・元に戻
   await expect.poll(() => rowNames(page)).toEqual(["豆乳"]);
   await tabChip(page, "週末").click();
   await expect.poll(() => rowNames(page)).toEqual(["豆乳", "のり"]);
-  await chooseMenu(page, "「週末」の名前を変える");
+  await chooseMenu(page, "リストの名前を変える");
   const field = page.getByLabel("リストの名前", { exact: true });
   await expect(field).toHaveValue("週末");
   await expect(field).toBeFocused();
@@ -66,12 +66,12 @@ test("タブ: 足す・切り替える・名前を変える・消す・元に戻
     await page.getByRole("link", { name: /もどる/ }).click();
   }
   // 消す → 元に戻す(行もメモも戻る)→ もう一度消す
-  await chooseMenu(page, "「日曜のコストコ」を消す");
+  await chooseMenu(page, "リストを消す");
   await expect.poll(() => tabNames(page)).toEqual(["買い物リスト"]);
   await undo(page);
   await expect.poll(() => tabNames(page)).toEqual(["買い物リスト", "日曜のコストコ"]);
   await expect.poll(() => rowNames(page)).toEqual(["豆乳", "のり"]);
-  await chooseMenu(page, "「日曜のコストコ」を消す");
+  await chooseMenu(page, "リストを消す");
   await settled();
   expect(dbTabs(h).map((t) => t.name)).toEqual(["買い物リスト"]);
 });
@@ -154,7 +154,7 @@ async function tapTwice(page: Page, target: Locator, gap: number) {
   await page.mouse.click(x, y);
 }
 
-test("二度押しの穴: 「いつもの・減ったものを追加」の2回目は、載った品物にも「買ったものを消す」にも効かない。残量も変わらない", async ({ page }, info) => {
+test("二度押しの穴: 「いつもの・減ったものを追加」の2回目は、載った品物にも「まとめて消す」にも効かない。残量も変わらない", async ({ page }, info) => {
   test.setTimeout(90_000);
   const h = stockHousehold(info, SUITE);
   seedSupplies(h);
@@ -172,7 +172,7 @@ test("二度押しの穴: 「いつもの・減ったものを追加」の2回�
     await undo(page);
     await expect(page.locator("li[data-entry]")).toHaveCount(0);
   }
-  // 1件だけ載ると、ボタンのあった所に「買ったものを消す」が来ることがある
+  // 1件だけ載ると、ボタンのあった所に「まとめて消す」が来ることがある
   await pull.click();
   await page.waitForTimeout(700);
   const names = await rowNames(page);
@@ -201,7 +201,7 @@ test("二度押しの穴: 名前のカードの「作る」「変える」「や
   await expect(rowOf(page, "卵")).toBeVisible();
   const stays = async () => {
     await page.waitForTimeout(600);
-    await expect(page.locator("h1")).toHaveText("買い物リスト");
+    await expect(page.locator("h1")).toHaveText("買い物");
     await expect(page.locator('li[data-entry] [aria-checked="true"]')).toHaveCount(0);
   };
   for (const gap of [0, 150, 300]) {
@@ -214,7 +214,7 @@ test("二度押しの穴: 名前のカードの「作る」「変える」「や
   await tapTwice(page, page.getByRole("button", { name: "作る" }), 150);
   await stays();
   await expect.poll(() => tabNames(page)).toEqual(["買い物リスト", "週末"]);
-  await chooseMenu(page, "「週末」の名前を変える");
+  await chooseMenu(page, "リストの名前を変える");
   await page.getByLabel("リストの名前", { exact: true }).fill("日曜");
   await tapTwice(page, page.getByRole("button", { name: "変える" }), 150);
   await stays();
@@ -309,22 +309,23 @@ test("並べ替え: つまみで動かすと保存され、足した品物は一
   await expect.poll(() => rowNames(page)).toEqual(want);
 });
 
-test("買ったものを消す: チェックした行だけが消え、元に戻せる。残量の品物は ○ のまま", async ({ page }, info) => {
+test("まとめて消す: チェックした行だけが消え、元に戻せる。残量の品物は ○ のまま", async ({ page }, info) => {
   const h = stockHousehold(info, SUITE);
   seedShopping(h, ["しょうゆ", "卵", "牛乳"]);
   const settled = trackWrites(page);
   await openShoppingList(page, info, 1, SUITE);
-  await expect(page.getByRole("button", { name: /^買ったものを消す/ })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "まとめて消す" })).toHaveCount(0);
   await checkbox(page, "しょうゆ").click();
   await page.waitForTimeout(400); // 行が動いた直後は反応しない
   await checkbox(page, "牛乳").click();
-  await page.getByRole("button", { name: "買ったものを消す(2件)" }).click();
+  await page.waitForTimeout(400);
+  await page.getByRole("button", { name: "まとめて消す" }).click();
   await expect(page.getByText("買ったもの2件を消しました")).toBeVisible();
   await expect.poll(() => rowNames(page)).toEqual(["卵"]);
   await undo(page);
   await expect.poll(() => rowNames(page)).toEqual(["卵", "しょうゆ", "牛乳"]);
   await expect(checkbox(page, "牛乳")).toBeChecked();
-  await page.getByRole("button", { name: "買ったものを消す(2件)" }).click();
+  await page.getByRole("button", { name: "まとめて消す" }).click();
   await settled();
   expect(dbEntries(h).map((e) => e.name)).toEqual(["卵"]);
   expect(sql(`select stock_level from public.item where household_id = '${h}' and name = 'しょうゆ'`)[0].stock_level).toBe("full");

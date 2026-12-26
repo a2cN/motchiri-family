@@ -2,7 +2,9 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 import { findBottomOverlap, findHorizontalOverflow, findSmallInputs, findSmallTapTargets } from "./checks";
 import { sql } from "./db";
 import { addManual, checkbox, chooseMenu, contextOptions, dbEntries, dbEntry, dbMemo, goOffline, goOnline, removeRow, rowNames, rowOf, trackWrites, wait } from "./shopping-helpers";
-import { openShoppingList, openSupply, resetMasters, resetShopping, seedShopping, seedStock, seedSupplies, stockHousehold } from "./stock-helpers";
+import {
+  openShoppingList, openSupply, resetMasters, resetShopping, seedShopping, seedStock, seedSupplies, stockHousehold, openSub, settingRow, pickOption,
+} from "./stock-helpers";
 
 // 倉庫 run 3b(stock-shopping)の E2E(30_architecture.md Interfaces §12): 買い物リスト・買い物メモ・在庫登録・補充の目安・タブとサイドバー・R3-16。
 // 端末への保存・service worker・電波の無い起動は別の spec(stock-shopping-offline など)。R3-11 の 6 秒の控えは最後のテスト。
@@ -46,24 +48,24 @@ test("タブ3つ(スマホ・iPad 縦)・サイドバー5項目(iPad 横)。買�
   const landscape = info.project.name === "ipad-landscape";
   await openShoppingList(page, info);
   const nav = page.getByRole("navigation", { name: "倉庫の画面" });
-  await expect(nav.getByRole("link", { name: "買い物リスト" })).toHaveAttribute("aria-current", "page");
+  await expect(nav.getByRole("link", { name: "買い物" })).toHaveAttribute("aria-current", "page");
   const labels = await nav.getByRole("link").allInnerTexts();
-  expect(labels.map((t) => t.trim())).toEqual(landscape ? ["食材", "日用品", "買い物リスト", "品物", "マスタ"] : ["食材", "日用品", "買い物リスト"]);
+  expect(labels.map((t) => t.trim())).toEqual(landscape ? ["食材", "日用品", "買い物", "品物", "マスタ"] : ["食材", "日用品", "買い物"]);
   // 買い物リスト → 食材 → 買い物リスト
   await nav.getByRole("link", { name: "食材" }).click();
-  await expect(page.locator("h1")).toHaveText("もっちり倉庫");
-  await nav.getByRole("link", { name: "買い物リスト" }).click();
-  await expect(page.locator("h1")).toHaveText("買い物リスト");
+  await expect(page.locator("h1")).toHaveText("食材");
+  await nav.getByRole("link", { name: "買い物" }).click();
+  await expect(page.locator("h1")).toHaveText("買い物");
   // 在庫登録(サブ画面)。iPad 横ではサイドバーの買い物リストが選ばれたまま、ほかはタブが無い
   await addManual(page, "豆乳");
   await expect(rowOf(page, "豆乳")).toBeVisible();
   await checkbox(page, "豆乳").click();
   await chooseMenu(page, /^在庫に登録/);
   await expect(page.locator("h1")).toHaveText("在庫に登録");
-  if (landscape) await expect(nav.getByRole("link", { name: "買い物リスト" })).toHaveAttribute("aria-current", "page");
+  if (landscape) await expect(nav.getByRole("link", { name: "買い物" })).toHaveAttribute("aria-current", "page");
   else await expect(nav).toHaveCount(0);
   await page.getByRole("link", { name: "もどる" }).click();
-  await expect(page.locator("h1")).toHaveText("買い物リスト");
+  await expect(page.locator("h1")).toHaveText("買い物");
 });
 
 // ---- いつもの・減ったものを追加(自動では載らない。OD-stock-lists-02) ----
@@ -116,7 +118,8 @@ test("手入力: 追加・前後の空白を除く・同じ名前は足さず入
   expect(dbEntries(h).filter((e) => e.name === "豆乳")).toHaveLength(1);
   // 空白だけは何もしない
   await addInput(page).fill("   ");
-  await addButton(page).click();
+  await expect(addButton(page)).toHaveCount(0);
+  await addInput(page).press("Enter");
   await expect(page.getByText("「」は、もうリストにあります")).toHaveCount(0);
   // 候補(品物の名前の部分一致)
   await addInput(page).fill("ヨーグ");
@@ -185,7 +188,7 @@ test("在庫登録: 数の食材(牛乳)に足す・残量の品物(しょうゆ
   await expect(page.locator("h1")).toHaveText("在庫に登録");
   // 残量の品物の欄
   await expect(page.getByRole("heading", { name: "残量で管理する品物" })).toBeVisible();
-  await expect(page.getByText("在庫には数えません。残量はチェックしたときに ○ になっています。")).toBeVisible();
+  await expect(page.getByText("残量はチェックしたときに ○ になっています。確定するとリストから消えます。")).toBeVisible();
   // 牛乳: 前回の値(個数 1、期限 = 今日 + 前回の日数 7)
   await expect(qty(page, "牛乳")).toHaveValue("1");
   await expect(page.locator("#ci-exp-" + String(dbEntry(h, "牛乳")?.id))).toHaveValue("2026-10-30");
@@ -199,9 +202,9 @@ test("在庫登録: 数の食材(牛乳)に足す・残量の品物(しょうゆ
   expect(dbItem(h, "豆乳")).toBeUndefined();
   expect(dbStocks(h, "牛乳")).toHaveLength(2);
   await page.getByLabel("ジャンル", { exact: true }).selectOption({ label: "飲み物" }); // 新しい品物のカードだけにある
-  await page.getByRole("group", { name: "豆乳の単位" }).getByRole("button", { name: "本", exact: true }).click();
+  await pickOption(page, "豆乳の単位", "本");
   await confirm.click();
-  await expect(page.locator("h1")).toHaveText("買い物リスト");
+  await expect(page.locator("h1")).toHaveText("買い物");
   await expect(page.getByText("2件を在庫に登録しました")).toBeVisible();
   // 保存されている
   await expect.poll(() => dbStocks(h, "牛乳").length).toBe(3);
@@ -210,7 +213,7 @@ test("在庫登録: 数の食材(牛乳)に足す・残量の品物(しょうゆ
   expect(dbItem(h, "豆乳")).toMatchObject({ tracking: "count", item_kind: "food", restock_at_count: null });
   expect(dbStocks(h, "豆乳")).toMatchObject([{ quantity: 1 }]);
   expect(dbItem(h, "しょうゆ")?.stock_level).toBe("full");
-  // チェック済みの行が消え、しょうゆ(○ のまま)も消える
+  // かごに入れたの行が消え、しょうゆ(○ のまま)も消える
   await expect(rowOf(page, "牛乳")).toHaveCount(0);
   await expect(rowOf(page, "豆乳")).toHaveCount(0);
   await expect(rowOf(page, "しょうゆ")).toHaveCount(0);
@@ -230,7 +233,7 @@ test("在庫登録: 数の日用品は今の数に足す(R3-18。最初の行に
   await chooseMenu(page, /^在庫に登録/);
   await typeIn(qty(page, "洗濯用洗剤"), "3");
   await page.getByRole("button", { name: /在庫に登録する$/ }).click();
-  await expect(page.locator("h1")).toHaveText("買い物リスト");
+  await expect(page.locator("h1")).toHaveText("買い物");
   await expect.poll(() => dbStocks(h, "洗濯用洗剤").map((s) => s.quantity)).toEqual([5]); // 2 + 3 を1行に
   // いつもの の牛乳も消える(自動では戻らない)。ボタンの件数には入る
   await expect(rowOf(page, "牛乳")).toHaveCount(0);
@@ -265,7 +268,9 @@ test("補充の目安: 品物の編集で 切れたら・数で決める・な�
   await expect(rowOf(page, "納豆")).toHaveCount(0);
   const id = dbItem(h, "納豆")?.id;
   await page.goto(`stock/item-edit/?id=${id}&from=stock`);
-  const group = page.locator("fieldset[data-restock]").first();
+  const group = page.getByRole("group", { name: "補充の目安" });
+  const openRestock = () => settingRow(page, "補充の目安").click();
+  await openRestock();
   await expect(group).toBeVisible();
   await group.getByRole("button", { name: "数で決める" }).click();
   await expect(page.getByLabel("補充の目安の数")).toHaveValue("1");
@@ -277,12 +282,14 @@ test("補充の目安: 品物の編集で 切れたら・数で決める・な�
   await expect.poll(() => dbEntry(h, "納豆")?.source).toBe("low");
   await removeRow(page, "納豆");
   await page.goto(`stock/item-edit/?id=${id}&from=stock`);
+  await openRestock();
   await group.getByRole("button", { name: "切れたら" }).click();
   await expect.poll(() => dbItem(h, "納豆")?.restock_at_count).toBe(0);
   await page.goto("stock/shopping-list/");
   await expect(rowOf(page, "しょうゆ")).toBeVisible();
   await expect(page.getByRole("button", { name: /^いつもの・減ったものを追加/ })).toHaveCount(0); // 在庫が 1 あるので入らない
   await page.goto(`stock/item-edit/?id=${id}&from=stock`);
+  await openRestock();
   await group.getByRole("button", { name: "なし" }).click();
   await expect.poll(() => dbItem(h, "納豆")?.restock_at_count).toBeNull();
   // 数で決める → 数を直して欄を離れると保存される
@@ -291,6 +298,7 @@ test("補充の目安: 品物の編集で 切れたら・数で決める・な�
   await page.getByLabel("補充の目安の数").blur();
   await expect.poll(() => dbItem(h, "納豆")?.restock_at_count).toBe(2);
   await page.reload();
+  await openRestock();
   await expect(page.getByLabel("補充の目安の数")).toHaveValue("2");
   // 品物の一覧の補足
   await page.goto("stock/items/");
@@ -302,17 +310,18 @@ test("補充の目安: 品物の登録の欄(既定: 数 = なし、残量 = △
   const h = stockHousehold(info, SUITE);
   await openShoppingList(page, info);
   await page.goto("stock/item-new/?from=stock");
-  await expect(page.getByRole("button", { name: "なし", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(settingRow(page, "補充の目安", "なし")).toBeVisible();
   await typeIn(page.locator("#item-new-name"), "バター");
   await page.locator("#item-new-genre").selectOption({ label: "卵・乳製品" });
-  await page.getByRole("group", { name: "単位" }).getByRole("button", { name: "個", exact: true }).click();
+  await pickOption(page, "単位", "個");
+  await settingRow(page, "補充の目安").click();
   await page.getByRole("group", { name: "補充の目安" }).first().getByRole("button", { name: "切れたら" }).click();
   await page.getByRole("button", { name: "登録する" }).click();
   await expect(page.getByText("バターを登録しました")).toBeVisible();
   await expect.poll(() => dbItem(h, "バター")?.restock_at_count).toBe(0);
   // 残量で管理にすると、既定は △で
-  await page.getByRole("button", { name: "残量で管理" }).click();
-  await expect(page.getByRole("button", { name: "△で" })).toHaveAttribute("aria-pressed", "true");
+  await page.getByRole("group", { name: "管理のしかた" }).getByRole("button", { name: "残量" }).click();
+  await expect(settingRow(page, "補充の目安", "△")).toBeVisible();
 });
 
 // ---- R3-16 ----
@@ -398,7 +407,7 @@ test("検査: 買い物リスト・メモ・在庫登録で、横スクロール
 });
 
 // ---- R3-11: 品物の削除 → 買い物リストの行が消える → 6秒の「元に戻す」でチェック・並びごと戻る(ADR 0010、30 L-10 の注) ----
-test("品物の削除: 自動の行(チェック済み)と同じ名前の手入力の行が消え、6秒の「元に戻す」でチェック・並びごと戻る。保存される", async ({ page }, info) => {
+test("品物の削除: 自動の行(かごに入れた)と同じ名前の手入力の行が消え、6秒の「元に戻す」でチェック・並びごと戻る。保存される", async ({ page }, info) => {
   const h = stockHousehold(info, SUITE);
   sql(`update public.item set is_regular = true where household_id = '${h}' and name = '牛乳'`);
   seedShopping(h, ["牛乳"]);
@@ -407,7 +416,7 @@ test("品物の削除: 自動の行(チェック済み)と同じ名前の手入�
   await addManual(page, "納豆"); // 品物「納豆」と同じ名前の手入力の行
   await expect(rowOf(page, "納豆")).toBeVisible();
   await expect(rowOf(page, "牛乳")).toContainText("いつもの");
-  await checkbox(page, "牛乳").click(); // 自動の行をチェック済みにする
+  await checkbox(page, "牛乳").click(); // 自動の行をかごに入れたにする
   await expect(checkbox(page, "牛乳")).toBeChecked();
   await expect.poll(() => dbEntry(h, "牛乳")?.is_checked, wait).toBe(true);
   await expect.poll(() => dbEntry(h, "納豆")?.name, wait).toBe("納豆");
@@ -417,15 +426,15 @@ test("品物の削除: 自動の行(チェック済み)と同じ名前の手入�
   for (const name of ["牛乳", "納豆"]) {
     // 食材 → 品物 → 削除(通知は 6 秒で消えるので、DB の確かめは挟まず、買い物リストへ戻って見て、すぐ「元に戻す」)
     await nav.getByRole("link", { name: "食材" }).click();
-    await expect(page.locator("h1")).toHaveText("もっちり倉庫");
-    await page.getByRole("link", { name: "品物", exact: true }).click();
+    await expect(page.locator("h1")).toHaveText("食材");
+    await openSub(page, "品物");
     await expect(page.locator("h1")).toHaveText("品物の一覧");
     await page.getByRole("button", { name: `${name}を削除` }).click();
     await expect(page.getByText(`${name}を削除しました`)).toBeVisible();
     await page.getByRole("link", { name: "もどる" }).click();
-    await expect(page.locator("h1")).toHaveText("もっちり倉庫");
-    await nav.getByRole("link", { name: "買い物リスト" }).click();
-    await expect(page.locator("h1")).toHaveText("買い物リスト");
+    await expect(page.locator("h1")).toHaveText("食材");
+    await nav.getByRole("link", { name: "買い物" }).click();
+    await expect(page.locator("h1")).toHaveText("買い物");
     await expect(rowOf(page, name)).toHaveCount(0); // 行が消える(自動の行も手入力の行も)
     await page.getByRole("button", { name: "元に戻す" }).click();
     await expect(rowOf(page, name)).toBeVisible();

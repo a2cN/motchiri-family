@@ -1,6 +1,6 @@
 // アイコンと起動時の画面の PNG を作る(30_architecture.md D-19、OD-stock-uiux-23・24)。
 // tokens.css を読み込んだ型紙(scripts/pwa-images/template.html)を Playwright の WebKit で開き、スクリーンショットにする。
-// 色は型紙の中で var(--…) だけで塗る。文字は Zen Maru Gothic(SIL OFL 1.1)を、この実行のときだけ Google Fonts から読む。
+// 色は型紙の中で var(--…) だけで塗る。文字は Noto Sans JP(SIL OFL 1.1)を、この実行のときだけ Google Fonts から読む。
 // フォントのファイルは app/ に置かない。置くのは作った PNG だけ。
 // 品質ゲートには入れない。トークンか絵柄を変えたとき、人が `npm run pwa-images` を実行して PNG を commit する。
 // 前提: npm run e2e:install(WebKit)と、ネットワーク。
@@ -26,9 +26,9 @@ async function render({ width, height, ratio, html, out }) {
     document.getElementById("tokens").textContent = css;
     document.getElementById("root").innerHTML = body;
   }, { css: tokensCss, body: html });
-  const faces = await page.evaluate(() => document.fonts.load('700 40px "Zen Maru Gothic"', "もっちりファミリー"));
+  const faces = await page.evaluate(() => document.fonts.load('700 40px "Noto Sans JP"', "もっちりファミリー"));
   await page.evaluate(() => document.fonts.ready);
-  if (faces.length === 0) throw new Error("Zen Maru Gothic を読み込めなかった(ネットワークを確認)");
+  if (faces.length === 0) throw new Error("Noto Sans JP を読み込めなかった(ネットワークを確認)");
   fs.mkdirSync(path.dirname(out), { recursive: true });
   await page.screenshot({ path: out, omitBackground: false });
   await context.close();

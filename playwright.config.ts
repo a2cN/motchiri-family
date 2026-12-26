@@ -26,6 +26,8 @@ export default defineConfig({
     browserName: "webkit",
     // service worker は止める(既存の spec の振る舞いを変えない。キャッシュの古い画面が混ざらない)。オフラインの spec だけ許す(30 L-22)
     serviceWorkers: "block",
+    // 押す相手が見つからないとき、テストの上限(60〜150 秒)まで待たずに落とす
+    actionTimeout: 15_000,
   },
   projects: [
     { name: "ipad-portrait", use: { ...devices["iPad (gen 7)"] } },

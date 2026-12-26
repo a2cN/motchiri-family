@@ -1,14 +1,15 @@
 import { expect, test, type Page, type TestInfo } from "@playwright/test";
 import { findBottomOverlap, findHorizontalOverflow, findSmallInputs, findSmallTapTargets } from "./checks";
 import { sql } from "./db";
-import { openStock, resetMasters, seedStock, setRegular, shootScreen, stockHousehold } from "./stock-helpers";
+import {
+  openStock, resetMasters, seedStock, setRegular, shootScreen, stockHousehold, pickOption, openSub, settingRow,
+} from "./stock-helpers";
 
 // 倉庫 run 2(stock-master)の画面ごとのスクリーンショットと検査(30_architecture.md Interfaces §10)。承認済みのモックの状態(docs/design/stock-master/)ごとに撮る。
 // 出力先は E2E_SCREENSHOT_DIR/<プロジェクト名>/。時計は 2026-10-23(金)正午に固定。世帯は project ごとの MS-<project>(M-13)。
 test.describe.configure({ mode: "serial" });
 const SUITE = "mshots" as const;
 
-const chip = (page: Page, group: string, text: string) => page.getByRole("group", { name: group }).getByRole("button", { name: text, exact: true }).first();
 async function goOffline(page: Page) {
   await page.context().setOffline(true);
   await page.evaluate(() => window.dispatchEvent(new Event("offline")));
@@ -144,21 +145,21 @@ const shots: Shot[] = [
     },
   },
   {
-    // 既定の場所に使われていた場所を消した直後。ジャンルの行に「既定の場所: 未選択」が見える(通知の下に隠れない)
+    // 既定の場所に使われていた場所を消した直後。ジャンルの行に「場所なし」が見える(通知の下に隠れない)
     name: "masters-default-cleared",
     start: "masters",
     prepare: async (page, _i, h) => {
       await page.getByLabel("新しい場所").fill("パントリー");
-      await page.getByRole("button", { name: "追加" }).nth(1).click();
-      await expect(page.locator("li", { hasText: "パントリー" })).toBeVisible();
+      await page.getByRole("button", { name: "追加" }).click();
+      await expect(page.locator("[data-master-row]", { hasText: "パントリー" }).first()).toBeVisible();
       await page.getByRole("button", { name: "飲み物を変更" }).click();
-      await page.getByRole("group", { name: "飲み物の既定の場所" }).getByRole("button", { name: "パントリー" }).click();
+      await pickOption(page, "飲み物の既定の場所", "パントリー");
       await page.getByRole("button", { name: "保存" }).click();
-      await expect(page.locator("li", { hasText: "飲み物" })).toContainText("既定の場所: パントリー");
+      await expect(page.locator("[data-master-row]", { hasText: "飲み物" }).first()).toContainText("パントリー");
       await page.getByRole("button", { name: "パントリーを削除" }).click();
       await expect(page.getByText("パントリーを削除しました")).toBeVisible();
-      const drinks = page.locator("li", { hasText: "飲み物" });
-      await expect(drinks).toContainText("既定の場所: 未選択");
+      const drinks = page.locator("[data-master-row]", { hasText: "飲み物" }).first();
+      await expect(drinks).toContainText("場所なし");
       await drinks.scrollIntoViewIfNeeded();
       await drinks.evaluate((el) => el.scrollIntoView({ block: "center" }));
       // 通知と重ならない(行の下端が通知の上端より上)
@@ -174,12 +175,12 @@ const shots: Shot[] = [
     full: true,
     prepare: async (page) => {
       await page.getByLabel("新しい場所").fill("パントリー");
-      await page.getByRole("button", { name: "追加" }).nth(1).click();
+      await page.getByRole("button", { name: "追加" }).click();
       await page.getByRole("button", { name: "飲み物を変更" }).click();
-      await page.getByRole("group", { name: "飲み物の既定の場所" }).getByRole("button", { name: "パントリー" }).click();
+      await pickOption(page, "飲み物の既定の場所", "パントリー");
       await page.getByRole("button", { name: "保存" }).click();
       await page.getByRole("button", { name: "パントリーを削除" }).click();
-      await expect(page.locator("li", { hasText: "飲み物" })).toContainText("既定の場所: 未選択");
+      await expect(page.locator("[data-master-row]", { hasText: "飲み物" }).first()).toContainText("場所なし");
       await page.waitForTimeout(7000); // 通知が消えてから全体を撮る
       await expect(page.getByText("パントリーを削除しました")).toHaveCount(0);
     },
@@ -199,7 +200,7 @@ const shots: Shot[] = [
     name: "item-edit-milk-tracking",
     start: "edit:牛乳",
     prepare: async (page) => {
-      await page.getByRole("button", { name: "残量で管理に変える" }).click();
+      await settingRow(page, "管理のしかた").click();
       await expect(page.getByText("在庫 2件(合計 2 本)は消えて、残量になります。")).toBeVisible();
     },
   },
@@ -207,7 +208,7 @@ const shots: Shot[] = [
     name: "item-edit-milk-tracking-undo",
     start: "edit:牛乳",
     prepare: async (page) => {
-      await page.getByRole("button", { name: "残量で管理に変える" }).click();
+      await settingRow(page, "管理のしかた").click();
       await page.getByRole("button", { name: "変える" }).click();
       await expect(page.getByText("牛乳を残量で管理に変えました")).toBeVisible();
       await expect(page.getByRole("button", { name: "元に戻す" })).toBeVisible();
@@ -217,7 +218,7 @@ const shots: Shot[] = [
     name: "item-edit-soy-tracking",
     start: "edit:しょうゆ",
     prepare: async (page) => {
-      await page.getByRole("button", { name: "数で管理に変える" }).click();
+      await settingRow(page, "管理のしかた").click();
       await expect(page.getByRole("button", { name: "変える" })).toBeVisible();
     },
   },
@@ -225,7 +226,7 @@ const shots: Shot[] = [
     name: "item-edit-pork-unit",
     start: "edit:豚こま肉",
     prepare: async (page) => {
-      await chip(page, "単位", "個").click();
+      await pickOption(page, "単位", "個");
       await expect(page.getByLabel("豚こま肉の数", { exact: true })).toHaveValue("200");
       await expect(page.locator("#edit-name")).toHaveValue("豚こま肉");
     },
@@ -258,10 +259,10 @@ for (const shot of shots) {
     await openStock(page, info, 1, SUITE);
     await expect(page.getByRole("button", { name: "ヨーグルトを1増やす" })).toBeVisible();
     if (shot.start === "masters") {
-      await page.getByRole("link", { name: "マスタ", exact: true }).click();
+      await openSub(page, "マスタ");
       await expect(page.locator("h1")).toHaveText("マスタ");
     } else if (shot.start === "items") {
-      await page.getByRole("link", { name: "品物", exact: true }).click();
+      await openSub(page, "品物");
       await expect(page.locator("h1")).toHaveText("品物の一覧");
     } else if (shot.start.startsWith("edit:")) {
       const name = shot.start.slice(5);

@@ -1,25 +1,26 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Badge } from "@/components/ui/badge";
+import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
-import { groupKeyOf, itemOf } from "@/modules/shopping/list-view";
+import { CHECKED_KEY, groupKeyOf, itemOf } from "@/modules/shopping/list-view";
 import { MAX_QUANTITY, type ItemName, type ShoppingListEntry, type ShoppingSection, type ShoppingSource } from "@/modules/shopping/types";
+import { itemEmoji } from "@/modules/stock/emoji";
 import { SUPPLY_GROUP, type GenreGroup } from "@/modules/stock/masters";
 import { cn } from "cn";
-import { NativeSelect } from "./bits";
+import { NativeSelect, Stepper } from "./bits";
+import { Pic } from "./icons";
 import { SortHandle, sortStyle, useSort } from "./sort-handle";
 
-// 買い物リストの行(docs/design/stock-route/。個数・つまみの形は docs/design/stock-lists/)。ジャンルごとに見出しで分け、チェックした行は一番下へ。
+// 買い物リストの行(見た目は正典 docs/design/ui-refresh/、動きは docs/design/stock-route/ と stock-lists/)。ジャンルごとに見出しで分け、チェックした行は一番下へ。
 // 行を押す = チェック、右から左へスワイプしきる = 消す、「×1」= 個数・ジャンル・「消す」を開く、右端のつまみ = 同じジャンルの中で並べ替え。縦に動かせばスクロール。
 
 /** 手入力の行には札を出さない(OD-stock-route-08) */
-const SOURCE_BADGE: Partial<Record<ShoppingSource, { label: string; variant: "secondary" | "warn" | "alert" | "muted" }>> = {
-  regular: { label: "いつもの", variant: "secondary" },
-  low: { label: "減った", variant: "warn" },
-  out: { label: "切れた", variant: "alert" },
-  recipe: { label: "レシピ", variant: "muted" },
+const SOURCE_TAG: Partial<Record<ShoppingSource, { label: string; className?: string }>> = {
+  regular: { label: "いつもの" },
+  low: { label: "減った" },
+  out: { label: "切れた", className: "text-destructive" },
+  recipe: { label: "レシピ" },
 };
 /** これだけ動くまでは、押したのか・スワイプか・スクロールかを決めない */
 const SLOP_PX = 10;
@@ -47,11 +48,19 @@ export type RowActions = {
   onGenre: (entry: ShoppingListEntry, groupKey: string) => void;
 };
 
-export function ShoppingRows({ sections, items, groups, offline, ...actions }: { sections: ShoppingSection[]; items: ItemName[]; groups: GenreGroup[]; offline: boolean } & RowActions) {
+export function ShoppingRows({
+  sections, items, groups, offline, beforeChecked, onRemoveChecked, ...actions
+}: {
+  sections: ShoppingSection[]; items: ItemName[]; groups: GenreGroup[]; offline: boolean;
+  /** 「かごに入れた」の上に置くもの(いつもの・減ったものを追加) */
+  beforeChecked?: React.ReactNode;
+  onRemoveChecked: () => void;
+} & RowActions) {
   const root = useRef<HTMLDivElement>(null);
   const [openId, setOpenId] = useState<string | null>(null);
   const { sorting, start: startSort, stop: stopSort, isActive: isSorting } = useSort();
   const blocked = useRef(false);
+  const openedAt = useRef(0);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const block = (ms: number) => {
@@ -125,11 +134,20 @@ export function ShoppingRows({ sections, items, groups, offline, ...actions }: {
         e.stopPropagation();
       }}
     >
-      {sections.map((s, at) => (
-        <section key={s.key} data-group={s.name} aria-labelledby={`shopping-group-${s.key}`} className={at === 0 ? "md:pt-3" : "mt-2 border-t-2 border-border pt-3"}>
-          <h2 id={`shopping-group-${s.key}`} className="text-base font-strong text-muted-foreground">
-            {s.name}
-          </h2>
+      {sections.map((s) => (
+        <Fragment key={s.key}>
+        {s.key === CHECKED_KEY && beforeChecked}
+        <section data-group={s.name} aria-labelledby={`shopping-group-${s.key}`} className="pt-3.5">
+          <div className="flex items-center justify-between border-b border-border">
+            <h2 id={`shopping-group-${s.key}`} className={cn("py-1.5 type-section font-strong", s.key === CHECKED_KEY && "text-muted-foreground")}>
+              {s.key === CHECKED_KEY ? `${s.name} ${s.entries.length}件` : s.name}
+            </h2>
+            {s.key === CHECKED_KEY && (
+              <Button type="button" variant="ghost" size="text" className="-mr-2 text-sm" onClick={onRemoveChecked}>
+                まとめて消す
+              </Button>
+            )}
+          </div>
           <ul>
             {s.entries.map((e, i) => {
               const sort = sortStyle(sorting, e.id, i, s.entries.some((x) => x.id === sorting?.id));
@@ -138,15 +156,21 @@ export function ShoppingRows({ sections, items, groups, offline, ...actions }: {
                   key={e.id}
                   data-entry={e.id}
                   data-lifted={sort.lifted ? "" : undefined}
-                  className={cn("relative border-t border-border bg-card first:border-t-0", sort.className)}
+                  className={cn("relative bg-background", sort.className)}
                   style={sort.style}
                 >
                   <Row
                     entry={e}
+                    pic={itemEmoji(e.name, groups.find((g) => g.key === groupKeyOf(e, items, groups))?.name, itemOf(e, items)?.itemKind)}
                     open={openId === e.id}
                     isBlocked={() => blocked.current || isSorting()}
                     onMoved={() => block(AFTER_MOVE_MS)}
-                    onOpen={() => setOpenId(openId === e.id ? null : e.id)}
+                    onOpen={() => {
+                      const now = performance.now();
+                      if (openId !== e.id) openedAt.current = now;
+                      else if (now - openedAt.current < AFTER_REMOVE_MS) return; // 二度押しで、開いてすぐ閉じない
+                      setOpenId(openId === e.id ? null : e.id);
+                    }}
                     onLift={(ev) => {
                       if (blocked.current) return;
                       startSort(ev, e.id, {
@@ -185,7 +209,9 @@ export function ShoppingRows({ sections, items, groups, offline, ...actions }: {
             })}
           </ul>
         </section>
+        </Fragment>
       ))}
+      {!sections.some((s) => s.key === CHECKED_KEY) && beforeChecked}
     </div>
   );
 }
@@ -197,20 +223,20 @@ export function ShoppingRows({ sections, items, groups, offline, ...actions }: {
 function GenrePicker({ entry, items, groups, offline, onPick }: { entry: ShoppingListEntry; items: ItemName[]; groups: GenreGroup[]; offline: boolean; onPick: (key: string) => void }) {
   const id = `shopping-genre-${entry.id}`;
   const item = itemOf(entry, items);
-  const line = "pb-3 pl-10 text-base";
-  if (item?.itemKind === "supply") return <p className={line}>ジャンル: 日用品</p>;
-  if (offline) return <p className={cn(line, "text-muted-foreground")}>ジャンルを変えるには、電波が要ります。</p>;
+  const line = "pl-16.5 type-section";
+  if (item?.itemKind === "supply") return <p className={cn(line, "pb-2.5")}>ジャンル: 日用品</p>;
+  if (offline) return <p className={cn(line, "pb-2.5 text-muted-foreground")}>ジャンルを変えるには、電波が要ります。</p>;
   const current = groupKeyOf(entry, items, groups);
   return (
     <div
-      className={cn(line, "flex items-center gap-3")}
+      className={cn(line, "flex items-center justify-between gap-3 pb-1")}
       // 選択肢を開くと、離したことが届かない端末がある。行のスワイプとして数えない
       onPointerDown={(e) => e.stopPropagation()}
     >
       <label htmlFor={id} className="shrink-0">
         ジャンル
       </label>
-      <div className="min-w-0 flex-1">
+      <div className="min-w-0">
         <NativeSelect id={id} value={current} onChange={(e) => onPick(e.target.value)}>
           {groups
             .filter((g) => (g.key === SUPPLY_GROUP.key ? !item : g.id !== null || g.key === current))
@@ -226,9 +252,10 @@ function GenrePicker({ entry, items, groups, offline, onPick }: { entry: Shoppin
 }
 
 function Row({
-  entry, open, isBlocked, onMoved, onOpen, onLift, onStep, onToggle, onRemove, onQuantity, genre,
+  entry, pic, open, isBlocked, onMoved, onOpen, onLift, onStep, onToggle, onRemove, onQuantity, genre,
 }: {
   entry: ShoppingListEntry;
+  pic: string;
   open: boolean;
   isBlocked: () => boolean;
   onMoved: () => void;
@@ -241,7 +268,7 @@ function Row({
   genre: React.ReactNode;
 }) {
   const { name, quantity } = entry;
-  const badge = SOURCE_BADGE[entry.source];
+  const tag = entry.isChecked ? undefined : SOURCE_TAG[entry.source];
   const start = useRef<{ pointer: number; x: number; y: number; width: number; moved: "" | "swipe" | "other"; full: boolean } | null>(null);
   const [swipe, setSwipe] = useState<{ dx: number; full: boolean; back?: boolean } | null>(null);
   const back = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -260,7 +287,7 @@ function Row({
   return (
     <div
       // 動かしている間だけ切り取る(いつも切り取ると、少しはみ出すつまみの押せる範囲が欠ける)
-      className={cn("relative", swipe && "overflow-clip")}
+      className={cn("relative", swipe && "overflow-clip", open && !swipe && "-mx-3 rounded-lg px-3 shadow-lift")}
       onDragStart={(e) => e.preventDefault()} // マウスで選択された文字のドラッグが始まると、スワイプが途中で切れる
       onPointerDown={(e) => {
         if (isBlocked() || e.button > 0 || !e.isPrimary) return; // 2本めの指は数えない。前の動きが行の外で終わっていても、新しく始める
@@ -300,22 +327,25 @@ function Row({
       }}
     >
       {swipe && (
-        <div aria-hidden="true" data-swipe-under="" className="absolute inset-0 flex items-center justify-end bg-alert px-4 font-strong text-alert-foreground">
+        <div aria-hidden="true" data-swipe-under="" className="absolute inset-0 flex items-center justify-end bg-destructive px-4 type-section font-strong text-card">
           {swipe.full ? "離すと消えます" : "消す"}
         </div>
       )}
       <div
-        className={cn("relative touch-pan-y bg-card select-none", swipe?.back && "transition-transform duration-150 ease-out motion-reduce:transition-none")}
+        className={cn("relative touch-pan-y bg-background select-none", swipe?.back && "transition-transform duration-150 ease-out motion-reduce:transition-none")}
         style={swipe ? { transform: `translateX(${-swipe.dx}px)` } : undefined}
       >
         <div className="flex items-center">
-          <label className="flex min-h-16 min-w-0 flex-1 items-center gap-3 py-2 md:min-h-14">
+          <label className="flex min-h-11 min-w-0 flex-1 items-center gap-2.5 py-1">
             <Checkbox checked={entry.isChecked} onCheckedChange={onToggle} />
-            <span className="flex min-w-0 flex-col items-start gap-1 md:flex-row md:items-center md:gap-3">
-              <span data-entry-name="" className={cn("min-w-0 text-lg font-strong break-words", entry.isChecked && "text-muted-foreground line-through")}>
+            <Pic size="sm" className={entry.isChecked ? "opacity-50" : undefined}>
+              {pic}
+            </Pic>
+            <span className="min-w-0 leading-snug">
+              <span data-entry-name="" className={cn("text-base break-words", entry.isChecked && "text-muted-foreground line-through")}>
                 {name}
               </span>
-              {badge && <Badge variant={badge.variant}>{badge.label}</Badge>}
+              {tag && <span className={cn("ml-2.5 text-xs font-medium whitespace-nowrap text-muted-foreground", tag.className)}>{tag.label}</span>}
             </span>
           </label>
           <button
@@ -323,33 +353,27 @@ function Row({
             aria-label={`${name}の個数 ${quantity}`}
             aria-expanded={open}
             onClick={onOpen}
-            className="ml-2 inline-flex h-11 min-w-11 shrink-0 items-center justify-center text-base tabular-nums outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+            className="press inline-flex size-11 shrink-0 items-center justify-center text-sm outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
           >
-            <span className={cn("inline-flex h-8 items-center rounded-control px-2.5", quantity > 1 ? "bg-secondary font-strong text-secondary-foreground" : "text-muted-foreground")}>×{quantity}</span>
+            <span className={quantity > 1 ? "font-strong" : "text-muted-foreground"}>×{quantity}</span>
           </button>
           {!entry.isChecked && <SortHandle name={name} onLift={onLift} onStep={onStep} />}
         </div>
         {open && (
-          <div className="flex items-center justify-between pb-3 pl-10">
-            <span className="flex items-center gap-2">
-              <Button type="button" variant="secondary" size="icon" aria-label={`${name}を1減らす`} aria-disabled={quantity <= 1 || undefined} onClick={() => quantity > 1 && onQuantity(quantity - 1)}>
-                <span aria-hidden="true">−</span>
-              </Button>
-              <span aria-live="polite" className="min-w-8 text-center text-lg tabular-nums">
-                {quantity}
-              </span>
-              <Button
-                type="button"
-                variant="secondary"
-                size="icon"
-                aria-label={`${name}を1増やす`}
-                aria-disabled={quantity >= MAX_QUANTITY || undefined}
-                onClick={() => quantity < MAX_QUANTITY && onQuantity(quantity + 1)}
-              >
-                <span aria-hidden="true">+</span>
-              </Button>
-            </span>
-            <Button type="button" variant="ghost" size="text" aria-label={`${name}を消す`} onClick={onRemove}>
+          <div className="flex items-center justify-between pl-16.5">
+            <Stepper
+              live
+              text={quantity}
+              minusLabel={`${name}を1減らす`}
+              plusLabel={`${name}を1増やす`}
+              minusDisabled={quantity <= 1}
+              plusDisabled={quantity >= MAX_QUANTITY}
+              onStep={(d) => {
+                const next = quantity + d;
+                if (next >= 1 && next <= MAX_QUANTITY) onQuantity(next);
+              }}
+            />
+            <Button type="button" variant="danger" size="text" className="-mr-2" aria-label={`${name}を消す`} onClick={onRemove}>
               消す
             </Button>
           </div>

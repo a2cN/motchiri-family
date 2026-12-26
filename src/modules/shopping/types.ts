@@ -73,7 +73,7 @@ export type ItemName = {
   genreId?: string | null;
 };
 
-/** リストの中のまとまり。チェックした行は、ジャンルによらず最後の「チェック済み」に入る(OD-stock-route-04) */
+/** リストの中のまとまり。チェックした行は、ジャンルによらず最後の「かごに入れた」に入る(OD-stock-route-04) */
 export type ShoppingSection = { key: string; name: string; entries: ShoppingListEntry[] };
 
 export type ShoppingSnapshot = {

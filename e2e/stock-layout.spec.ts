@@ -39,23 +39,26 @@ async function holdLoads(page: Page): Promise<() => void> {
   return release;
 }
 
-test("余白: 本文・ヘッダーの左右は、スマホ 24px・iPad 32px(トップと倉庫の画面)", async ({ page }, info) => {
-  const want = isPhone(info) ? "24px" : "32px";
-  for (const [url, h1] of [["", "もっちりファミリー"], ["stock/", "もっちり倉庫"], ["stock/shopping-list/", "買い物リスト"], ["stock/item-new/", "品物の登録"]] as const) {
+test("余白: 本文の左右は、スマホ 16〜20px。iPad の買い物は 36px。横にはみ出さない(正典 ui-refresh)", async ({ page }, info) => {
+  const phone = isPhone(info);
+  for (const [url, h1, sel, want] of [
+    ["", "もっちりファミリー", "main", 16],
+    ["stock/", "食材", "[data-surface] > .relative", 20],
+    ["stock/shopping-list/", "買い物", "[data-surface] > .relative", phone ? 20 : 36],
+    ["stock/item-new/", "品物の登録", "[data-surface] > .relative", 16],
+  ] as const) {
     await open(page, url, h1);
-    await expect(page.locator("header")).toBeVisible(); // トップの h1 は「確かめ中」の画面と同じ文字なので、ヘッダーで本物の画面を待つ
-    for (const sel of ["main", "header > div"]) {
-      const p = await page.locator(sel).first().evaluate((el) => [getComputedStyle(el).paddingLeft, getComputedStyle(el).paddingRight]);
-      expect(p, `${url} ${sel}`).toEqual([want, want]);
-    }
+    await expect(page.locator("header")).toBeAttached(); // トップの h1 は「確かめ中」の画面と同じ文字なので、ヘッダーで本物の画面を待つ
+    const p = await page.locator(sel).first().evaluate((el) => [getComputedStyle(el).paddingLeft, getComputedStyle(el).paddingRight]);
+    expect(p, url).toEqual([`${want}px`, `${want}px`]);
     expect(await findHorizontalOverflow(page)).toBeNull();
   }
 });
 
 test("タブ: 下の安全域が 0 でも、文字が画面の角の丸み(半径 55px)にかからない。34px あればその分だけ空ける", async ({ page }, info) => {
   test.skip(!isPhone(info), "角の丸い端末の下のタブ");
-  await open(page, "stock/shopping-list/", "買い物リスト");
-  const label = page.locator("[data-bottom-stack] nav a span").filter({ hasText: "買い物リスト" }).last();
+  await open(page, "stock/shopping-list/", "買い物");
+  const label = page.locator("[data-bottom-stack] nav a span").filter({ hasText: "買い物" }).last();
   const clearance = () =>
     label.evaluate((el) => {
       const r = el.getBoundingClientRect();
@@ -74,7 +77,7 @@ test("タブ: 下の安全域が 0 でも、文字が画面の角の丸み(半�
 
 test("入力欄: スマホは見出しとタブの下。スクロールしても上に残り、候補は一覧を動かさずに重なる", async ({ page }, info) => {
   test.skip(!isPhone(info), "iPad はカードの一番上のまま");
-  await open(page, "stock/shopping-list/", "買い物リスト");
+  await open(page, "stock/shopping-list/", "買い物");
   await style(page, ":root { --safe-top: 47px !important; }");
   const input = page.locator('input[id^="shopping-add-"]:visible');
   const y = async (l: ReturnType<Page["locator"]>) => (await l.boundingBox())!.y;
@@ -109,7 +112,7 @@ test("入力欄: スマホは見出しとタブの下。スクロールしても
 
 test("入力欄を打った直後に、画面の下端の行を押しても空振りしない(指を離すまでタブを戻さない)", async ({ page }, info) => {
   test.skip(!isPhone(info), "下のタブとの重なりはスマホで起きる");
-  await open(page, "stock/shopping-list/", "買い物リスト");
+  await open(page, "stock/shopping-list/", "買い物");
   await page.locator('input[id^="shopping-add-"]:visible').focus();
   await expect(page.locator("[data-bottom-stack]")).toHaveCount(0);
   const name = (await page.locator("[data-entry-name]").nth(8).innerText()).trim();
@@ -136,14 +139,14 @@ test("待ち方: トップから倉庫を開くと、揃うまでトップのま
     w.__partial = 0;
     new MutationObserver(() => {
       const h = document.querySelector("h1")?.textContent;
-      if (h === "もっちり倉庫" && !document.body.textContent?.includes("牛乳")) w.__partial += 1;
+      if (h === "食材" && !document.body.textContent?.includes("牛乳")) w.__partial += 1;
     }).observe(document.body, { subtree: true, childList: true });
   });
   await page.getByRole("link", { name: "もっちり倉庫" }).click();
   await page.waitForTimeout(400);
   await expect(page.locator("h1")).toHaveText("もっちりファミリー");
   release();
-  await expect(page.locator("h1")).toHaveText("もっちり倉庫");
+  await expect(page.locator("h1")).toHaveText("食材");
   await expect(page.getByText("牛乳").first()).toBeVisible();
   expect(await page.evaluate(() => (window as unknown as { __partial: number }).__partial)).toBe(0);
   void info;
@@ -152,7 +155,7 @@ test("待ち方: トップから倉庫を開くと、揃うまでトップのま
 test("待ち方: 1秒を超えたら、見出し・帯・場所を取った形を出す。揃っても見出し・帯は動かない", async ({ page }, info) => {
   const release = await holdLoads(page);
   await page.getByRole("link", { name: "もっちり倉庫" }).click();
-  await expect(page.locator("h1")).toHaveText("もっちり倉庫", { timeout: 3000 });
+  await expect(page.locator("h1")).toHaveText("食材", { timeout: 3000 });
   await expect(page.locator("[data-skeleton]")).toBeVisible();
   await expect(page.getByText("読み込んでいます…")).toBeVisible();
   await page.screenshot({ path: shotPath(info, "ly-wait-skeleton") });
@@ -176,6 +179,6 @@ test("待ち方: 倉庫を直接開くと、揃うまで「確かめ中」の画
   await page.waitForTimeout(200);
   await expect(page.locator("h1")).toHaveText("もっちりファミリー");
   release();
-  await expect(page.locator("h1")).toHaveText("もっちり倉庫");
+  await expect(page.locator("h1")).toHaveText("食材");
   await expect(page.getByText("牛乳").first()).toBeVisible();
 });

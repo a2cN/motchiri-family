@@ -1,21 +1,22 @@
 "use client";
 
-import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Toggle } from "@/components/ui/toggle";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { itemEmoji } from "@/modules/stock/emoji";
 import { groupItemsByGenre } from "@/modules/stock/items";
 import { restockLabel } from "@/modules/stock/restock";
 import { itemEditHref, itemsHref, parseItemsQuery, stockHref } from "@/modules/stock/routes";
 import { groupSupplyItemsByGenre } from "@/modules/stock/supply";
-import { MSG_OFFLINE, OfflineCard, StateCard, loadStateBody, notify } from "./bits";
-import { Card } from "./card";
+import { EmptyState, MSG_OFFLINE, OfflineCard, loadStateBody, notify } from "./bits";
+import { ListSection } from "./card";
 import { Frame } from "./frame";
 import { useLookup } from "./lookup";
 import { useStock } from "./stock-provider";
+import { ItemRow } from "./stock-row";
 
-// 品物の一覧(docs/design/stock/ の「品物の一覧」+ docs/design/stock-supply/: 「食材 / 日用品」の切り替えと右の件数、補充の目安なし)。
+// 品物の一覧(正典 docs/design/ui-refresh/)。「食材 / 日用品」の切り替えと、ジャンルごとの行。
 // 来た元(from)と見ている種別(kind)は URL のクエリで持つ(30 S-10)。切り替えは履歴を増やさない。
 export function ItemsView() {
   const { store, snapshot } = useStock();
@@ -29,10 +30,10 @@ export function ItemsView() {
       ? groupItemsByGenre(data).map((g) => ({ key: g.genreId, label: g.label, items: g.items }))
       : groupSupplyItemsByGenre(data).map((g) => ({ key: g.genre ?? "", label: g.genre ?? "ジャンルなし", items: g.items }));
   const total = groups.reduce((a, g) => a + g.items.length, 0);
-  const frame = { back: "list", backHref: stockHref(from), active: "items", title: "品物の一覧" } as const;
+  const frame = { backHref: stockHref(from), active: "items", title: "品物の一覧" } as const;
   const guard = (fn: () => void) => () => (offline ? notify(MSG_OFFLINE) : fn());
 
-  const stateBody = loadStateBody({ load, offline, noun: "品物", onRetry: () => store.reload(), className: "mt-4 md:w-[calc(50%-0.5rem)]" });
+  const stateBody = loadStateBody({ load, offline, noun: "品物", onRetry: () => store.reload(), className: "mt-4" });
   if (stateBody !== null) return <Frame {...frame}>{stateBody}</Frame>;
 
   const remove = (itemId: string) => {
@@ -41,71 +42,51 @@ export function ItemsView() {
   };
 
   return (
-    <Frame {...frame}>
-      {offline && <OfflineCard subject="品物" className="mt-4" />}
-      <div className="mt-3 flex items-center justify-between gap-3">
-        <ToggleGroup
-          joined
-          aria-label="品物の種別"
-          value={[kind]}
-          onValueChange={(v) => {
-            if (v[0] === "food" || v[0] === "supply") router.replace(itemsHref({ from, kind: v[0] }));
-          }}
-        >
-          <ToggleGroupItem value="food">食材</ToggleGroupItem>
-          <ToggleGroupItem value="supply">日用品</ToggleGroupItem>
-        </ToggleGroup>
-        <span className="text-base text-muted-foreground" aria-live="polite">
-          {total}件
-        </span>
-      </div>
-      {groups.length === 0 ? (
-        <StateCard title="品物はありません" className="mt-4">
-          「品物の登録」から追加できます。
-        </StateCard>
-      ) : (
-        <div className="mt-4 md:columns-2 md:gap-4">
-          {groups.map((g) => (
-            <Card as="section" key={g.key || "none"} className="mb-4 break-inside-avoid">
-              <div className="flex items-baseline justify-between gap-3">
-                <h2 className="text-lg font-heading">{g.label}</h2>
-                <span className="text-base text-muted-foreground">{g.items.length}件</span>
-              </div>
-              <ul className="mt-1">
-                {g.items.map((item) => (
-                  <li key={item.id} className="flex min-h-16 items-center justify-between gap-2 border-t border-border first:border-t-0">
-                    <Link
-                      href={itemEditHref({ id: item.id, from: "items", items: { from, kind } })}
-                      aria-label={`${item.name}を編集`}
-                      className="block min-h-16 min-w-0 flex-1 py-2 text-foreground no-underline active:bg-accent"
-                    >
-                      <div className="text-lg font-strong break-words">{item.name}</div>
-                      <div className="text-base text-muted-foreground">{item.tracking === "count" ? "数で管理" : "残量で管理"} · {restockLabel(item, lookup.unitName(item))}</div>
-                    </Link>
-                    <div className="flex shrink-0 items-center gap-1">
-                      <Toggle
-                        aria-label={`${item.name}をいつものにする`}
-                        pressed={item.isRegular}
-                        aria-disabled={offline || undefined}
-                        onPressedChange={(v) => guard(() => store.setRegular(item.id, v))()}
-                        className="h-11"
-                      >
-                        <span aria-hidden="true" className="hidden group-aria-pressed/toggle:inline">
-                          ✓
-                        </span>
-                        いつもの
-                      </Toggle>
-                      <Button type="button" variant="ghost" size="text" aria-label={`${item.name}を削除`} aria-disabled={offline || undefined} onClick={guard(() => remove(item.id))}>
-                        削除
-                      </Button>
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            </Card>
-          ))}
-        </div>
+    <Frame {...frame} headerNote={<span aria-live="polite">{total}件</span>}>
+      <ToggleGroup
+        aria-label="品物の種別"
+        className="mt-1"
+        value={[kind]}
+        onValueChange={(v) => {
+          if (v[0] === "food" || v[0] === "supply") router.replace(itemsHref({ from, kind: v[0] }));
+        }}
+      >
+        <ToggleGroupItem value="food">食材</ToggleGroupItem>
+        <ToggleGroupItem value="supply">日用品</ToggleGroupItem>
+      </ToggleGroup>
+      {offline && <OfflineCard subject="品物" className="mt-3" />}
+      {groups.length === 0 && (
+        <EmptyState pic="📦" title="品物はありません">
+          {kind === "food" ? "食材" : "日用品"}の画面の ＋ から登録できます。
+        </EmptyState>
       )}
+      {groups.map((g) => (
+        <ListSection key={g.key || "none"} title={g.label} aside={`${g.items.length}件`}>
+          {g.items.map((item) => (
+            <ItemRow
+              key={item.id}
+              href={itemEditHref({ id: item.id, from: "items", items: { from, kind } })}
+              name={item.name}
+              pic={itemEmoji(item.name, lookup.genreName(item), item.itemKind)}
+              sub={`${item.tracking === "count" ? "数" : "残量"}で管理・${restockLabel(item, lookup.unitName(item))}`}
+            >
+              <div className="flex shrink-0 items-center">
+                <Toggle
+                  aria-label={`${item.name}をいつものにする`}
+                  pressed={item.isRegular}
+                  aria-disabled={offline || undefined}
+                  onPressedChange={(v) => guard(() => store.setRegular(item.id, v))()}
+                >
+                  いつもの
+                </Toggle>
+                <Button type="button" variant="quiet" size="text" className="-mr-2 text-sm" aria-label={`${item.name}を削除`} aria-disabled={offline || undefined} onClick={guard(() => remove(item.id))}>
+                  削除
+                </Button>
+              </div>
+            </ItemRow>
+          ))}
+        </ListSection>
+      ))}
     </Frame>
   );
 }

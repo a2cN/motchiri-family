@@ -1,36 +1,25 @@
 "use client";
 
-import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Search, X } from "lucide-react";
-import { Button, buttonVariants } from "@/components/ui/button";
+import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import { LEVEL_SYMBOL, LEVEL_VARIANT, NEXT_LEVEL } from "@/modules/stock/levels";
+import { itemEmoji } from "@/modules/stock/emoji";
 import { formatQuantity } from "@/modules/stock/quantity";
 import { itemEditHref, itemNewHref } from "@/modules/stock/routes";
 import { filterSupplyRows, supplyGenres, supplyRows, type SupplyRow } from "@/modules/stock/supply";
-import { cn } from "cn";
-import { MSG_OFFLINE, OfflineCard, StateCard, loadStateBody, notify } from "./bits";
-import { Card } from "./card";
-import { Frame } from "./frame";
+import { EmptyState, LevelButton, MSG_OFFLINE, OfflineCard, Stepper, loadStateBody, notify } from "./bits";
+import { AddLink, Frame, StockMenu } from "./frame";
 import { useLookup } from "./lookup";
 import { useStock } from "./stock-provider";
+import { ItemRow, PlainQuantity } from "./stock-row";
 
-// 日用品の画面(docs/design/stock-supply/README.md、docs/design/stock/ の mock-supply*.png)。
-// h1 の下に検索の欄とジャンルのチップ、その下に 1 枚のカードに行(登録順、ST-D02)。残量の行は 1 タップ、数の行は ± と数。
+// 日用品の画面(正典 docs/design/ui-refresh/)。題名の下に検索の欄とジャンルの絞り込み、その下に行(登録順、ST-D02)。残量の行は 1 タップ、数の行は ± と数。
 
 const ALL = "all";
 const TITLE = "日用品";
-
-function NewItemLink({ className }: { className?: string }) {
-  return (
-    <Link href={itemNewHref({ from: "supply" })} className={cn(buttonVariants(), className)}>
-      <span aria-hidden="true">＋</span>品物の登録
-    </Link>
-  );
-}
 
 export function SupplyView() {
   const { store, snapshot } = useStock();
@@ -65,13 +54,19 @@ export function SupplyView() {
     if (handle) notify(handle.label, { label: "元に戻す", onClick: handle.undo });
   };
 
-  const frame = { back: "top", level: "top", active: "supply", title: TITLE } as const;
+  const frame = {
+    level: "top", active: "supply", title: TITLE,
+    actions: (
+      <>
+        <AddLink href={itemNewHref({ from: "supply" })} label="品物の登録" />
+        <StockMenu from="supply" />
+      </>
+    ),
+  } as const;
   const state = loadStateBody({
-    load, offline, noun: TITLE, onRetry: () => store.reload(), className: "mt-4 md:w-[calc(50%-0.5rem)]",
+    load, offline, noun: TITLE, onRetry: () => store.reload(), className: "mt-4",
   });
-  // 読み込み中も、帯とヘッダーの形は揃ったあとと同じにする(あとから出ない・動かない。UX-07)
-  const chrome = { headerNav: "supply", headerRight: <NewItemLink className="hidden md:inline-flex" />, bar: <NewItemLink className="w-full" /> } as const;
-  if (state !== null) return <Frame {...frame} {...(load === "loading" ? chrome : {})}>{state}</Frame>;
+  if (state !== null) return <Frame {...frame}>{state}</Frame>;
 
   const q = query.trim();
   const shown = filterSupplyRows(rows, query, activeChip === ALL ? null : activeChip);
@@ -91,17 +86,19 @@ export function SupplyView() {
   };
 
   return (
-    <Frame {...frame} {...chrome}>
-      {offline && <OfflineCard subject={TITLE} className="mt-4" />}
+    <Frame {...frame}>
       {rows.length === 0 ? (
-        <StateCard title="日用品はまだありません" className="mt-4">
-          「品物の登録」で、種別を日用品にして追加できます。
-        </StateCard>
+        <>
+          {offline && <OfflineCard subject={TITLE} className="mt-3" />}
+          <EmptyState pic="🧴" title="日用品はまだありません">
+            右上の ＋ から登録できます。
+          </EmptyState>
+        </>
       ) : (
         <>
-          <div role="search" className="mt-4">
+          <div role="search" className="mt-2">
             <div className="relative">
-              <Search aria-hidden="true" className="pointer-events-none absolute top-1/2 left-3 size-5 -translate-y-1/2 text-muted-foreground" />
+              <Search aria-hidden="true" className="pointer-events-none absolute top-1/2 left-3 size-4.5 -translate-y-1/2 text-muted-foreground" />
               <Label htmlFor="supply-search" className="sr-only">
                 品物名で探す
               </Label>
@@ -121,15 +118,15 @@ export function SupplyView() {
                 }}
               />
               {text !== "" && (
-                <Button type="button" variant="ghost" size="icon" aria-label="検索をクリア" className="absolute top-1/2 right-0.5 -translate-y-1/2" onClick={() => onText("", false)}>
-                  <X aria-hidden="true" className="size-5" />
+                <Button type="button" variant="quiet" size="icon" aria-label="検索をクリア" className="absolute top-0 right-0" onClick={() => onText("", false)}>
+                  <X aria-hidden="true" className="size-4.5" />
                 </Button>
               )}
             </div>
             {genres.length > 0 && (
               <div
                 ref={chipsRef}
-                className="-mx-4 mt-2 overflow-x-auto pl-4 [scrollbar-width:none] md:-mx-6 md:pl-6 [&::-webkit-scrollbar]:hidden"
+                className="no-scrollbar -mx-5 overflow-x-auto pl-5"
                 onFocusCapture={(e) => {
                   focusedChip.current = (e.target as HTMLElement).dataset.value ?? null;
                 }}
@@ -138,7 +135,7 @@ export function SupplyView() {
                   focusedChip.current = null;
                 }}
               >
-                <ToggleGroup aria-label="ジャンルで絞る" className="w-max flex-nowrap pr-4 md:pr-6" value={[activeChip]} onValueChange={(v) => setChip(v[0] ?? ALL)}>
+                <ToggleGroup look="text" aria-label="ジャンルで絞る" className="w-max pr-5" value={[activeChip]} onValueChange={(v) => setChip(v[0] ?? ALL)}>
                   <ToggleGroupItem value={ALL} data-value={ALL}>すべて</ToggleGroupItem>
                   {genres.map((g) => (
                     <ToggleGroupItem key={g} value={g} data-value={g}>
@@ -149,23 +146,25 @@ export function SupplyView() {
               </div>
             )}
           </div>
-          <p className="mt-2 text-base text-muted-foreground" aria-live="polite">
+          {offline && <OfflineCard subject={TITLE} className="mb-3" />}
+          <p className={filtering ? "pb-1.5 type-note text-muted-foreground" : "sr-only"} aria-live="polite">
             {filtering ? `${shown.length}件 / ${rows.length}件` : `${rows.length}件`}
           </p>
-          {shown.length === 0 ? (
-            <Card as="section" className="mt-2">
-              <p className="text-base">{conditionText}に合う日用品はありません</p>
-              <Button type="button" variant="ghost" size="text" className="mt-1 -ml-3" onClick={clear}>
-                条件をクリア
-              </Button>
-            </Card>
-          ) : (
-            <Card as="section" className="mt-2">
-              <ul className="md:grid md:grid-cols-2 md:gap-x-8">
+          <div className="border-t border-border pt-0.5">
+            {shown.length === 0 ? (
+              <div className="py-4 text-center">
+                <p className="text-sm">{conditionText}に合う日用品はありません</p>
+                <Button type="button" variant="ghost" size="text" onClick={clear}>
+                  条件をクリア
+                </Button>
+              </div>
+            ) : (
+              <ul>
                 {shown.map((row) => (
                   <SupplyListRow
                     key={row.item.id}
                     row={row}
+                    pic={itemEmoji(row.item.name, row.item.supplyGenre, "supply")}
                     unit={lookup.unitName(row.item)}
                     countable={lookup.isCountable(row.item)}
                     offline={offline}
@@ -174,8 +173,8 @@ export function SupplyView() {
                   />
                 ))}
               </ul>
-            </Card>
-          )}
+            )}
+          </div>
         </>
       )}
     </Frame>
@@ -183,57 +182,30 @@ export function SupplyView() {
 }
 
 function SupplyListRow({
-  row, unit, countable, offline, onCycle, onStep,
+  row, pic, unit, countable, offline, onCycle, onStep,
 }: {
-  row: SupplyRow; unit: string; countable: boolean; offline: boolean; onCycle: () => void; onStep: (d: 1 | -1) => void;
+  row: SupplyRow; pic: string; unit: string; countable: boolean; offline: boolean; onCycle: () => void; onStep: (d: 1 | -1) => void;
 }) {
   const { item } = row;
-  const sub = [item.supplyGenre, item.note].filter((x): x is string => x !== null && x !== "").join(" · ");
+  const sub = [item.supplyGenre, item.note].filter((x): x is string => x !== null && x !== "").join("・");
   return (
-    <li className="flex min-h-16 items-center justify-between gap-3 border-t border-border first:border-t-0 md:[&:nth-child(2)]:border-t-0">
-      <Link
-        href={itemEditHref({ id: item.id, from: "supply" })}
-        aria-label={`${item.name}を編集`}
-        className="block min-h-16 min-w-0 flex-1 py-2 text-foreground no-underline active:bg-accent"
-      >
-        <div className="text-lg font-strong break-words">{item.name}</div>
-        {sub && <div className="truncate text-base text-muted-foreground">{sub}</div>}
-      </Link>
+    <ItemRow href={itemEditHref({ id: item.id, from: "supply" })} name={item.name} pic={pic} sub={sub && <span className="line-clamp-1">{sub}</span>}>
       {row.kind === "level" ? (
-        <Button
-          type="button"
-          variant={LEVEL_VARIANT[row.level]}
-          size="level"
-          aria-label={`${item.name}の残量 ${LEVEL_SYMBOL[row.level]}。押すと ${LEVEL_SYMBOL[NEXT_LEVEL[row.level]]} にする`}
-          aria-disabled={offline || undefined}
-          onClick={onCycle}
-        >
-          {LEVEL_SYMBOL[row.level]}
-        </Button>
+        <LevelButton name={item.name} level={row.level} disabled={offline} onCycle={onCycle} />
       ) : countable ? (
-        <div className="flex shrink-0 items-center gap-1">
-          <Button
-            type="button"
-            variant="secondary"
-            size="icon"
-            aria-label={`${item.name}を1つ減らす`}
-            aria-disabled={offline || row.total <= 0 || undefined}
-            onClick={() => row.total > 0 && onStep(-1)}
-          >
-            <span aria-hidden="true">−</span>
-          </Button>
-          <span className="inline-block min-w-[4em] text-center text-lg tabular-nums">
-            {formatQuantity(row.total)} {unit}
-          </span>
-          <Button type="button" variant="secondary" size="icon" aria-label={`${item.name}を1つ増やす`} aria-disabled={offline || undefined} onClick={() => onStep(1)}>
-            <span aria-hidden="true">+</span>
-          </Button>
-        </div>
+        <Stepper
+          text={`${formatQuantity(row.total)}${unit}`}
+          minusLabel={`${item.name}を1つ減らす`}
+          plusLabel={`${item.name}を1つ増やす`}
+          minusDisabled={offline || row.total <= 0}
+          plusDisabled={offline}
+          onStep={(d) => {
+            if (d === 1 || row.total > 0) onStep(d);
+          }}
+        />
       ) : (
-        <span className="shrink-0 text-lg tabular-nums">
-          {formatQuantity(row.total)} {unit}
-        </span>
+        <PlainQuantity>{`${formatQuantity(row.total)}${unit}`}</PlainQuantity>
       )}
-    </li>
+    </ItemRow>
   );
 }

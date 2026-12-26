@@ -3,7 +3,7 @@ import { expect, test, type BrowserContextOptions, type Page } from "@playwright
 import { credentials, loginWith, supabaseApi } from "./auth-helpers";
 import { sql } from "./db";
 import {
-  FIXED_NOW, openStock, resetStock, row, rowQuantityText, seedStock, stockHousehold,
+  FIXED_NOW, openStock, resetStock, row, rowQuantityText, seedStock, stockHousehold, picked, pickOption,
 } from "./stock-helpers";
 
 // 倉庫の E2E(30_architecture.md Interfaces §10): 1人の操作、2人の反映、世帯の分離、オフライン、日付。
@@ -41,22 +41,29 @@ test.beforeEach(async ({}, info) => {
   seedStock(household);
 });
 
-test("一覧: 場所別とジャンル別、期限の印(期限切れ・期限間近)、今日が金曜なら8日間", async ({ page }, info) => {
+test("一覧: 期限順(はじめ)・場所別・ジャンル別、期限の言葉、今日が金曜なら8日間", async ({ page }, info) => {
   await openStock(page, info);
+  await expect(page.getByRole("button", { name: "期限順" })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("heading", { level: 2 })).toHaveText(["10月", "11月", "12月", "5月", "期限なし"]);
+  const names = await page.locator("main [data-item-name]").allInnerTexts();
+  expect(names.slice(0, 8)).toEqual(["ほうれん草", "豚こま肉", "牛乳", "ヨーグルト", "納豆", "にんじん", "卵", "牛乳"]);
+  // 期限切れ → 今日 → 間近(次の金曜 = 10/30 まで)。それより先(卵 10/31・パスタ)は言葉が付かない
+  const urgent = /期限切れ|今日まで|明日まで|あと\d+日/;
+  await expect(row(page, "豚こま肉").getByText("期限切れ")).toBeVisible();
+  await expect(row(page, "ほうれん草").getByText("期限切れ")).toBeVisible();
+  await expect(row(page, "牛乳").first().getByText("今日まで")).toBeVisible();
+  await expect(row(page, "ヨーグルト").getByText("あと3日")).toBeVisible();
+  await expect(row(page, "にんじん").getByText("あと7日")).toBeVisible();
+  await expect(row(page, "卵").getByText(urgent)).toHaveCount(0);
+  await expect(row(page, "パスタ").getByText(urgent)).toHaveCount(0);
+
+  await page.getByRole("button", { name: "場所別" }).click();
   await expect(page.getByRole("heading", { level: 2 })).toHaveText(["冷蔵庫", "冷凍庫", "野菜室", "棚"]);
   // 冷蔵庫の中: 期限の近い順 → 期限なし → 残量の行
   const fridge = page.locator("section", { has: page.getByRole("heading", { name: "冷蔵庫" }) });
-  const names = await fridge.getByRole("link").evaluateAll((els) => els.map((e) => e.getAttribute("aria-label")));
-  expect(names).toEqual(["豚こま肉を編集", "牛乳を編集", "ヨーグルトを編集", "納豆を編集", "卵を編集", "牛乳を編集", "マヨネーズを編集"]);
-  // 豚こま肉(期限 10/22)は期限切れ、牛乳(10/23 = 今日)と にんじん(10/30 = 金曜 + 7 日)は期限間近、牛乳(11/01)・パスタは印なし
-  await expect(row(page, "豚こま肉").getByText("期限切れ")).toBeVisible();
-  await expect(row(page, "ほうれん草").getByText("期限切れ")).toBeVisible();
-  await expect(row(page, "牛乳").first().getByText("期限間近")).toBeVisible();
-  await expect(row(page, "にんじん").getByText("期限間近")).toBeVisible();
-  await expect(row(page, "卵").getByText(/期限切れ|期限間近/)).toHaveCount(0); // 10/31 は 8 日後
-  await expect(row(page, "パスタ").getByText(/期限切れ|期限間近/)).toHaveCount(0);
-  await expect(row(page, "豚こま肉").getByText("期限 10/22(木)")).toBeVisible();
-  await expect(row(page, "パスタ").getByText("期限 2027/5/11(火)")).toBeVisible();
+  await expect(fridge.locator("[data-item-name]")).toHaveText(["豚こま肉", "牛乳", "ヨーグルト", "納豆", "卵", "牛乳", "マヨネーズ"]);
+  await expect(row(page, "豚こま肉")).toContainText("10/22(木)・期限切れ");
+  await expect(row(page, "パスタ")).toContainText("2027/5/11(火)まで");
 
   await page.getByRole("button", { name: "ジャンル別" }).click();
   await expect(page.getByRole("heading", { level: 2 })).toHaveText(["野菜・果物", "肉", "調味料", "卵・乳製品", "お菓子", "冷凍食品", "主食(米・パン・麺)", "その他"]);
@@ -69,7 +76,7 @@ test("期限の印は端末の設定によらず日本時間で数える(米国�
   // 端末の現地は 10/22 の 20:00。現地の日付なら 10/22 の期限は「今日」で期限間近になってしまう
   expect(await page.evaluate(() => new Date().getDate())).toBe(22);
   await expect(row(page, "豚こま肉").getByText("期限切れ")).toBeVisible();
-  await expect(row(page, "牛乳").first().getByText("期限間近")).toBeVisible();
+  await expect(row(page, "牛乳").first().getByText("今日まで")).toBeVisible();
   await context.close();
 });
 
@@ -78,10 +85,10 @@ test("± で変わって保存され、0 で行が消え、「元に戻す」で
   await openStock(page, info);
   await expect(await rowQuantityText(page, "ヨーグルト")).toBe("3個");
   await page.getByRole("button", { name: "ヨーグルトを1増やす" }).click();
-  await expect(row(page, "ヨーグルト").locator("span.tabular-nums")).toHaveText("4個");
+  await expect(row(page, "ヨーグルト").locator("[data-quantity]")).toHaveText("4個");
   await expect.poll(() => dbStock(household, "ヨーグルト")[0]?.quantity).toBe(4);
   await page.reload();
-  await expect(row(page, "ヨーグルト").locator("span.tabular-nums")).toHaveText("4個");
+  await expect(row(page, "ヨーグルト").locator("[data-quantity]")).toHaveText("4個");
 
   // 0.5 のキャベツは − で 0 になって消える
   await page.getByRole("button", { name: "キャベツを1減らす" }).click();
@@ -90,7 +97,7 @@ test("± で変わって保存され、0 で行が消え、「元に戻す」で
   await expect.poll(() => dbStock(household, "キャベツ").length).toBe(0);
   await page.getByRole("button", { name: "元に戻す" }).click();
   await expect(row(page, "キャベツ")).toHaveCount(1);
-  await expect(row(page, "キャベツ").locator("span.tabular-nums")).toHaveText("0.5個");
+  await expect(row(page, "キャベツ").locator("[data-quantity]")).toHaveText("0.5個");
   await expect.poll(() => dbStock(household, "キャベツ")[0]?.quantity).toBe(0.5);
   await page.reload();
   await expect(row(page, "キャベツ")).toHaveCount(1);
@@ -100,17 +107,17 @@ test("残量の ○→△→×→○ が保存される", async ({ page }, info)
   const household = stockHousehold(info);
   await openStock(page, info);
   const button = page.getByRole("button", { name: /^マヨネーズの残量/ });
-  await expect(button).toHaveText("○");
+  await expect(button).toHaveText("○ある");
   await button.click();
-  await expect(button).toHaveText("△");
+  await expect(button).toHaveText("△少ない");
   await expect.poll(() => dbItem(household, "マヨネーズ")?.stock_level).toBe("low");
   await button.click();
-  await expect(button).toHaveText("×");
+  await expect(button).toHaveText("×ない");
   await button.click();
-  await expect(button).toHaveText("○");
+  await expect(button).toHaveText("○ある");
   await expect.poll(() => dbItem(household, "マヨネーズ")?.stock_level).toBe("full");
   await page.reload();
-  await expect(page.getByRole("button", { name: /^マヨネーズの残量/ })).toHaveText("○");
+  await expect(page.getByRole("button", { name: /^マヨネーズの残量/ })).toHaveText("○ある");
 });
 
 test("登録: 新しい品物(手数は ①名前 ②ジャンルと単位 ③登録する)、保存され、前回の値が次の登録の初期値になる", async ({ page }, info) => {
@@ -120,11 +127,9 @@ test("登録: 新しい品物(手数は ①名前 ②ジャンルと単位 ③�
   await expect(page.locator("h1")).toHaveText("品物の登録");
   await page.getByLabel("品物名").fill("トマト");
   await page.getByLabel("ジャンル").selectOption({ label: "野菜・果物" });
-  await expect(chip(page, "場所", "冷蔵庫")).toHaveAttribute("aria-pressed", "true"); // ジャンルの既定の場所
-  // 種別の切り替えが増えて、小さい画面では単位が下の帯の裏に入る。中央へスクロールしてから押す
-  await chip(page, "単位", "個").evaluate((el) => el.scrollIntoView({ block: "center" }));
-  await chip(page, "単位", "個").click();
-  await page.getByLabel("期限").fill("2026-10-30");
+  await expect(picked(page, "場所")).toHaveText("冷蔵庫"); // ジャンルの既定の場所
+  await pickOption(page, "単位", "個");
+  await page.getByLabel("期限", { exact: true }).fill("2026-10-30");
   await page.getByRole("button", { name: "登録する" }).click();
   await expect(page.getByText("トマトを登録しました")).toBeVisible();
   await expect(page.getByLabel("品物名")).toHaveValue(""); // 欄は初期値に戻り、画面にとどまる
@@ -135,9 +140,9 @@ test("登録: 新しい品物(手数は ①名前 ②ジャンルと単位 ③�
   // 候補から選ぶと、前回の値(ジャンル・単位・場所)と、購入日 + 前回の日数の期限が入る
   await page.getByLabel("品物名").fill("トマ");
   await page.getByRole("button", { name: "トマト", exact: true }).click();
-  await expect(chip(page, "単位", "個")).toHaveAttribute("aria-pressed", "true");
+  await expect(picked(page, "単位")).toHaveText("個");
   await expect(page.getByLabel("ジャンル")).toHaveValue(/.+/);
-  await expect(page.getByLabel("期限")).toHaveValue("2026-10-30"); // 購入日 10/23 + 前回の 7 日
+  await expect(page.getByLabel("期限", { exact: true })).toHaveValue("2026-10-30"); // 購入日 10/23 + 前回の 7 日
   await page.getByRole("button", { name: "登録する" }).click();
   await expect(page.getByText("トマトを登録しました").last()).toBeVisible(); // 前の通知が消える間は2つ見える
   await expect.poll(() => dbStock(household, "トマト").length).toBe(2);
@@ -153,7 +158,7 @@ test("登録: 残量で管理の品物は在庫を作らず、残量が一覧に
   await openStock(page, info);
   await page.goto("stock/item-new/");
   await page.getByLabel("品物名").fill("ケチャップ");
-  await chip(page, "管理のしかた", "残量で管理").click();
+  await chip(page, "管理のしかた", "残量").click();
   await chip(page, "残量", "残量 △").click();
   await page.getByLabel("ジャンル").selectOption({ label: "調味料" });
   await page.getByRole("button", { name: "登録する" }).click();
@@ -170,9 +175,7 @@ test("登録の誤り: 空のまま登録、個数、既存の品物の単位・
   await expect(page.getByLabel("品物名")).toHaveAttribute("aria-invalid", "true");
   await page.getByLabel("品物名").fill("みかん");
   await page.getByLabel("ジャンル").selectOption({ label: "野菜・果物" });
-  // 種別の切り替えが増えて、小さい画面では単位が下の帯の裏に入る。中央へスクロールしてから押す
-  await chip(page, "単位", "個").evaluate((el) => el.scrollIntoView({ block: "center" }));
-  await chip(page, "単位", "個").click();
+  await pickOption(page, "単位", "個");
   for (const [text, message] of [["", "個数を入れてください"], ["abc", "数を入れてください"], ["1.25", "小数は第一位までです"], ["0", "0 より大きい数を入れてください"]] as const) {
     await page.locator("#item-new-qty").fill(text);
     await page.locator("#item-new-qty").blur(); // 文字を打つ間は下の帯が隠れる
@@ -205,7 +208,7 @@ test("編集: 数の入力・場所・期限・使い切りと元に戻す。保
   await expect(page.getByText("小数は第一位までです")).toBeVisible();
   await qty.fill("7");
   await qty.blur();
-  await chip(page, "ヨーグルトの場所", "野菜室").click();
+  await pickOption(page, "ヨーグルトの場所", "野菜室");
   await expect.poll(() => dbStock(household, "ヨーグルト")[0]?.location).toBe("野菜室");
   await page.getByLabel(/^期限$/).fill("2026-11-20");
   await expect.poll(() => dbStock(household, "ヨーグルト")[0]?.expires_on).toBe("2026-11-20");
@@ -231,7 +234,7 @@ test("編集: 残量の ○ / △ / × と場所", async ({ page }, info) => {
   await page.getByRole("link", { name: "しょうゆを編集" }).click();
   await chip(page, "残量", "残量 ×").click();
   await expect.poll(() => dbItem(household, "しょうゆ")?.stock_level).toBe("out");
-  await chip(page, "しょうゆの場所", "冷蔵庫").click();
+  await pickOption(page, "しょうゆの場所", "冷蔵庫");
   await expect.poll(() => dbItem(household, "しょうゆ")?.location).toBe("冷蔵庫");
 });
 
@@ -251,10 +254,10 @@ test("2人の反映: 片方の ±・使い切り・元に戻す・登録・残�
   const wait = { timeout: 10_000 };
 
   await page.getByRole("button", { name: "ヨーグルトを1増やす" }).click();
-  await expect(row(pageB, "ヨーグルト").locator("span.tabular-nums")).toHaveText("4個", wait);
+  await expect(row(pageB, "ヨーグルト").locator("[data-quantity]")).toHaveText("4個", wait);
 
   await pageB.getByRole("button", { name: "ヨーグルトを1減らす" }).click();
-  await expect(row(page, "ヨーグルト").locator("span.tabular-nums")).toHaveText("3個", wait);
+  await expect(row(page, "ヨーグルト").locator("[data-quantity]")).toHaveText("3個", wait);
 
   await page.getByRole("button", { name: "キャベツを1減らす" }).click();
   await expect(row(page, "キャベツ")).toHaveCount(0);
@@ -263,13 +266,12 @@ test("2人の反映: 片方の ±・使い切り・元に戻す・登録・残�
   await expect(row(pageB, "キャベツ")).toHaveCount(1, wait);
 
   await page.getByRole("button", { name: /^マヨネーズの残量/ }).click();
-  await expect(pageB.getByRole("button", { name: /^マヨネーズの残量/ })).toHaveText("△", wait);
+  await expect(pageB.getByRole("button", { name: /^マヨネーズの残量/ })).toHaveText("△少ない", wait);
 
   await page.getByRole("link", { name: "品物の登録" }).first().click();
   await page.getByLabel("品物名").fill("バナナ");
   await page.getByLabel("ジャンル").selectOption({ label: "野菜・果物" });
-  await chip(page, "単位", "本").evaluate((el) => el.scrollIntoView({ block: "center" })); // 小さい画面では下の帯の裏に入る
-  await chip(page, "単位", "本").click();
+  await pickOption(page, "単位", "本");
   await page.getByRole("button", { name: "登録する" }).click();
   await expect(page.getByText("バナナを登録しました")).toBeVisible();
   await expect(row(pageB, "バナナ")).toHaveCount(1, wait);
@@ -299,7 +301,7 @@ test("2人が同時に同じ在庫を ±: 後に保存された値が残り、2�
   await expect.poll(async () => `${await rowQuantityText(page, "卵")}/${await rowQuantityText(pageB, "卵")}`, { timeout: 10_000 }).toMatch(/^([23]パック)\/\1$/);
   const quantity = dbStock(household, "卵")[0].quantity;
   expect(quantity === 2 || quantity === 3).toBe(true); // 足し合わせない(後勝ち)
-  await expect(row(page, "卵").locator("span.tabular-nums")).toHaveText(`${quantity}パック`);
+  await expect(row(page, "卵").locator("[data-quantity]")).toHaveText(`${quantity}パック`);
   await contextB.close();
 });
 
@@ -318,7 +320,7 @@ test("保存の途中で通信が切れたら、値が戻って知らせが出�
   await page.route(/\/rest\/v1\/item_stock/, (route) => (route.request().method() === "PATCH" ? route.abort("connectionfailed") : route.continue()));
   await page.getByRole("button", { name: "ヨーグルトを1増やす" }).click();
   await expect(page.getByText("ヨーグルトを保存できませんでした。電波のよい場所で、もう一度お試しください。")).toBeVisible({ timeout: 15_000 });
-  await expect(row(page, "ヨーグルト").locator("span.tabular-nums")).toHaveText("3個");
+  await expect(row(page, "ヨーグルト").locator("[data-quantity]")).toHaveText("3個");
 });
 
 test("保存が10秒で打ち切られる", async ({ page }, info) => {
@@ -326,9 +328,9 @@ test("保存が10秒で打ち切られる", async ({ page }, info) => {
   await openStock(page, info);
   await page.route(/\/rest\/v1\/item_stock/, (route) => (route.request().method() === "PATCH" ? new Promise(() => {}) : route.continue()));
   await page.getByRole("button", { name: "ヨーグルトを1増やす" }).click();
-  await expect(row(page, "ヨーグルト").locator("span.tabular-nums")).toHaveText("4個");
+  await expect(row(page, "ヨーグルト").locator("[data-quantity]")).toHaveText("4個");
   await expect(page.getByText("ヨーグルトを保存できませんでした。電波のよい場所で、もう一度お試しください。")).toBeVisible({ timeout: 15_000 });
-  await expect(row(page, "ヨーグルト").locator("span.tabular-nums")).toHaveText("3個");
+  await expect(row(page, "ヨーグルト").locator("[data-quantity]")).toHaveText("3個");
 });
 
 // ---- オフライン ----
@@ -342,7 +344,7 @@ test("オフライン: カードが出て操作が止まり、電波が戻ると
   await expect(card).toContainText("在庫は見られますが、変えられません。電波のある所で操作してください。");
   await page.getByRole("button", { name: "ヨーグルトを1増やす" }).click();
   await expect(page.getByText("電波のある所で操作してください", { exact: true })).toBeVisible();
-  await expect(row(page, "ヨーグルト").locator("span.tabular-nums")).toHaveText("3個");
+  await expect(row(page, "ヨーグルト").locator("[data-quantity]")).toHaveText("3個");
   // 押せる見た目のまま(薄くしない)
   expect(await page.getByRole("button", { name: "ヨーグルトを1増やす" }).evaluate((el) => getComputedStyle(el).opacity)).toBe("1");
   expect(dbStock(household, "ヨーグルト")[0].quantity).toBe(3);
@@ -350,7 +352,7 @@ test("オフライン: カードが出て操作が止まり、電波が戻ると
   sql(`update public.item_stock set quantity = 9 where household_id = '${household}' and item_id = (select id from public.item where household_id = '${household}' and name = 'ヨーグルト')`);
   await goOnline(page);
   await expect(page.getByRole("status").filter({ hasText: "電波がありません" })).toHaveCount(0);
-  await expect(row(page, "ヨーグルト").locator("span.tabular-nums")).toHaveText("9個", { timeout: 10_000 });
+  await expect(row(page, "ヨーグルト").locator("[data-quantity]")).toHaveText("9個", { timeout: 10_000 });
 
   // 登録: 欄は打てて、「登録する」だけが止まる
   await page.goto("stock/item-new/");

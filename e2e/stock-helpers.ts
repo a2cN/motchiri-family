@@ -182,7 +182,7 @@ export async function openStock(page: Page, info: TestInfo, who: 1 | 2 = 1, suit
   await page.clock.setFixedTime(FIXED_NOW);
   await loginWith(page, stockWho(info, who, suite));
   await page.goto("stock/");
-  await expect(page.locator("h1")).toHaveText("もっちり倉庫");
+  await expect(page.locator("h1")).toHaveText("食材");
 }
 
 /** 固定した時刻でログインし、日用品の画面を開く */
@@ -212,7 +212,7 @@ export async function openShoppingList(page: Page, info: TestInfo, who: 1 | 2 = 
   await page.clock.setFixedTime(FIXED_NOW);
   await loginWith(page, stockWho(info, who, suite));
   await page.goto("stock/shopping-list/");
-  await expect(page.locator("h1")).toHaveText("買い物リスト");
+  await expect(page.locator("h1")).toHaveText("買い物");
 }
 
 export function shotPath(info: TestInfo, name: string): string {
@@ -226,9 +226,35 @@ export function row(page: Page, name: string) {
   return page.locator("li", { has: page.getByRole("link", { name: `${name}を編集` }) });
 }
 
+/** 選択欄(場所・単位など)から、文字で選ぶ */
+export async function pickOption(page: Page, label: string, text: string) {
+  const field = page.getByLabel(label, { exact: true });
+  await field.focus(); // 指で選ぶと、文字の欄からフォーカスが移る(selectOption だけでは移らない)
+  await field.selectOption({ label: text });
+}
+
+/** 選択欄で今選ばれている文字 */
+export const picked = (page: Page, label: string) => page.getByLabel(label, { exact: true }).locator("option:checked");
+
+/** 食材・日用品の画面から、品物の一覧・マスタへ移る。iPad 横はサイドバー、ほかは ⋯「その他」 */
+export async function openSub(page: Page, name: "品物" | "マスタ") {
+  const wide = (page.viewportSize()?.width ?? 0) >= 1024;
+  if (wide) {
+    await page.locator("[data-stock-sidebar]").getByRole("link", { name, exact: true }).click();
+  } else {
+    await page.getByRole("button", { name: "その他", exact: true }).click();
+    await page.getByRole("menuitem", { name: name === "品物" ? "品物の一覧" : name }).click();
+  }
+  // 移り終わるまで待つ(前の画面にも「<品物>を編集」があり、先に押すと来た元が変わる)
+  await expect(page.locator("h1")).toHaveText(name === "品物" ? "品物の一覧" : name);
+}
+
+/** 押すと開く設定の行(管理のしかた・補充の目安)。名前の後ろに今の値が続く */
+export const settingRow = (page: Page, label: "管理のしかた" | "補充の目安", value = "") => page.getByRole("button", { name: new RegExp(`^${label}\\s*${value}`) });
+
 /** 一覧の行から数量の表示(「3パック」など)を読む */
 export async function rowQuantityText(page: Page, name: string): Promise<string> {
-  return (await row(page, name).first().locator("span.tabular-nums").first().innerText()).trim();
+  return (await row(page, name).first().locator("[data-quantity]").first().innerText()).trim();
 }
 
 /**

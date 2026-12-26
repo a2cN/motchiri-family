@@ -24,24 +24,10 @@ export function groupItemsByGenre(data: StockData): ItemGroup[] {
     .filter((g) => g.items.length > 0);
 }
 
-export type RegularRow = { item: Item } & ({ kind: "count"; total: number } | { kind: "level"; level: StockLevel });
-
 /** 小数第一位に丸めた、場所を問わない在庫の合計 */
 export function totalQuantity(itemId: string, data: StockData): number {
   const sum = data.stocks.filter((s) => s.itemId === itemId).reduce((a, s) => a + s.quantity, 0);
   return Math.round(sum * 10) / 10;
-}
-
-/** いつもの(食材と日用品を混ぜて作った順。R3-8)。数の日用品の total は在庫の合計(0 もある) */
-export function regularRows(data: StockData): RegularRow[] {
-  return data.items
-    .filter((i) => i.isRegular)
-    .sort(byCreated)
-    .map((item): RegularRow =>
-      item.tracking === "level"
-        ? { kind: "level", item, level: item.stockLevel ?? "full" }
-        : { kind: "count", item, total: totalQuantity(item.id, data) },
-    );
 }
 
 export type TrackingDefaults = { level: StockLevel; unitId: string | null; quantityText: string };

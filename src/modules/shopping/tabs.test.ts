@@ -260,11 +260,11 @@ describe("ジャンルごとのまとまり(stock-route)", () => {
     h.store.setCatalog([...known, { id: "i7", name: "ろうそく", itemKind: "supply" }], [groups[2], ...groups.slice(0, 2), groups[3]]);
     expect(seen(h)).toEqual([["日用品", "洗剤", "ろうそく"], ["卵・乳製品", "牛乳", "卵"], ["その他", "ふきん", "紙皿"]]);
   });
-  it("チェックした行は一番下の「チェック済み」へ動き、外すと元の場所へ戻る", async () => {
+  it("チェックした行は一番下の「かごに入れた」へ動き、外すと元の場所へ戻る", async () => {
     const h = await setup({ rows: [["牛乳", {}], ["卵", {}], ["にんじん", {}]] });
     h.store.setCatalog(known, groups);
     h.store.toggle("牛乳");
-    expect(seen(h)).toEqual([["野菜・果物", "にんじん"], ["卵・乳製品", "卵"], ["チェック済み", "牛乳"]]);
+    expect(seen(h)).toEqual([["野菜・果物", "にんじん"], ["卵・乳製品", "卵"], ["かごに入れた", "牛乳"]]);
     h.store.toggle("牛乳");
     expect(seen(h)).toEqual([["野菜・果物", "にんじん"], ["卵・乳製品", "牛乳", "卵"]]);
   });

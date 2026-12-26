@@ -6,26 +6,28 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { candidatesFor, checkedEntries, itemOf } from "@/modules/shopping/list-view";
-import { MAX_TABS, type ShoppingListEntry } from "@/modules/shopping/types";
+import { MAX_TABS, type ItemName, type ShoppingListEntry } from "@/modules/shopping/types";
+import { itemEmoji } from "@/modules/stock/emoji";
 import { itemOnlyInput } from "@/modules/stock/registration";
 import { SUPPLY_GROUP } from "@/modules/stock/masters";
 import { shoppingMemoHref } from "@/modules/stock/routes";
 import type { UndoHandle } from "@/modules/stock/store";
 import { cn } from "cn";
-import { MSG_OFFLINE, StateCard, loadStateBody, notify } from "./bits";
-import { Card } from "./card";
+import { EmptyState, MSG_OFFLINE, loadStateBody, notify } from "./bits";
 import { Frame } from "./frame";
+import { Pic, PlusIcon } from "./icons";
 import { MemoEntryLink, MemoSaveNote, NoListCard, NoLocalCopyCard, OFFLINE_BODY, OfflineNote, PendingLine } from "./shopping-bits";
 import { useShopping } from "./shopping-provider";
 import { AFTER_REMOVE_MS, ShoppingRows } from "./shopping-rows";
 import { TabMenu, TabNameForm, TabStrip } from "./shopping-tabs";
 import { useAfterDelay, useStock } from "./stock-provider";
 
-// 買い物リストの画面(docs/design/stock-route/ と docs/design/stock-lists/ が正典。余白・入力欄の位置は docs/design/stock-layout/)。
-// 見出しの下にタブ。スマホ: 入力欄(スクロールしても上に残る)+ メモの入口 + リスト。iPad 以上: リストの上に入力、右にメモ。
+// 買い物リストの画面(見た目は正典 docs/design/ui-refresh/、動きは docs/design/stock-route/ と stock-lists/)。
+// 題名の下にタブ。スマホ: メモの入口 + 入力欄(スクロールしても上に残る)+ リスト。iPad 以上: リストの上に入力、右にメモ。
 // 品物・メモ・在庫登録は、開いているタブのもの。
 
 const TITLE = "買い物リスト";
+const H1 = "買い物";
 /** まとめて載せた直後に反応しない長さ。0.5 秒おいた二度押しでも、載ったばかりの行にチェックが付いた(評価役 F1。チェックは残量を変える) */
 const AFTER_AUTO_MS = 600;
 const MSG_TAB_LIMIT = `リストは${MAX_TABS}個までです`;
@@ -37,47 +39,52 @@ function focusVisibleInput() {
 }
 
 function AddForm({
-  variant, name, setName, onAdd, candidates,
+  variant, name, setName, onAdd, candidates, pic,
 }: {
   variant: "top" | "row";
   name: string;
   setName: (v: string) => void;
   onAdd: (v: string) => void;
-  candidates: ReturnType<typeof candidatesFor>;
+  candidates: ItemName[];
+  pic: (item: ItemName) => string;
 }) {
   const id = `shopping-add-${variant}`;
   return (
-    <div className={variant === "row" ? "hidden border-b border-border pb-3 md:block" : "sticky top-visible z-10 -mx-6 mt-2 bg-background px-6 pt-2 pb-3 md:hidden"}>
+    <div className={variant === "row" ? "relative hidden md:block" : "sticky top-visible z-10 -mx-5 bg-background px-5 pt-1 pb-1.5 md:hidden"}>
       <form
         onSubmit={(e) => {
           e.preventDefault();
           onAdd(name);
         }}
-        className="flex items-center gap-3"
+        className="relative"
       >
+        <PlusIcon className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-accent-strong" />
         <Label htmlFor={id} className="sr-only">
           品物名
         </Label>
-        <Input id={id} value={name} maxLength={100} onChange={(e) => setName(e.target.value)} autoComplete="off" enterKeyHint="done" />
-        {/* ボタンを押しても入力欄のフォーカスを外さない(続けて入力できる) */}
-        <Button type="submit" className="w-24" onMouseDown={(e) => e.preventDefault()}>
-          追加
-        </Button>
+        <Input id={id} value={name} maxLength={100} placeholder="品物を追加" className={cn("pl-9.5", name.trim() !== "" && "pr-16")} onChange={(e) => setName(e.target.value)} autoComplete="off" enterKeyHint="done" />
+        {name.trim() !== "" && (
+          // ボタンを押しても入力欄のフォーカスを外さない(続けて入力できる)
+          <Button type="submit" variant="ghost" size="text" className="absolute top-0 right-1 font-strong" onMouseDown={(e) => e.preventDefault()}>
+            追加
+          </Button>
+        )}
       </form>
       <p className="sr-only" aria-live="polite">
         {candidates.length > 0 ? `候補 ${candidates.length}件` : ""}
       </p>
       {candidates.length > 0 && (
-        <div className={cn("card-border overflow-hidden rounded-lg bg-card", variant === "top" ? "absolute inset-x-6 top-full" : "mt-2")} aria-label="品物名の候補" role="group">
+        <div className={cn("absolute top-full z-10 overflow-hidden rounded-lg bg-popover shadow-menu", variant === "top" ? "inset-x-5" : "inset-x-0 mt-1.5")} aria-label="品物名の候補" role="group">
           <ul>
             {candidates.map((m) => (
               <li key={m.id} className="border-t border-border first:border-t-0">
                 <button
                   type="button"
-                  className="flex min-h-12 w-full items-center px-4 text-left text-lg font-strong text-foreground outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring active:bg-accent"
+                  className="press flex min-h-11.5 w-full items-center gap-2.5 px-3 text-left text-base text-foreground outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
                   onMouseDown={(e) => e.preventDefault()}
                   onClick={() => onAdd(m.name)}
                 >
+                  <Pic size="sm">{pic(m)}</Pic>
                   {m.name}
                 </button>
               </li>
@@ -110,22 +117,23 @@ export function ShoppingListView() {
   // 打っている間の待ち(memoWaiting)は「送れない」ではないので数えない(評価役 F2。iPad は横の欄でメモを打つ)
   const stuck = useAfterDelay(pendingCount > 0 && connection === "online" && !memoWaiting, 1000);
 
-  const frame = { back: "top", level: "top", active: "shopping-list", title: TITLE, widthClass: "max-w-5xl" } as const;
+  const frame = { level: "top", active: "shopping-list", title: H1, wide: true } as const;
 
   // 電波が無く、端末に写しも無い(ローカルが空。45 の決定 3 の A: 専用のカード。リスト・入力欄は出さない)。
   // 端末の写しの読み込みが終わるまでは出さない(写しがあるのに一瞬出るのを避ける。読み込み中と同じ扱い)
   if (offline && localLoaded && !hasLocalCopy) {
     return (
       <Frame {...frame}>
-        <NoLocalCopyCard noun={TITLE} onRetry={() => store.reload()} className="mt-4 md:w-[calc(50%-0.5rem)]" />
+        <NoLocalCopyCard noun={TITLE} onRetry={() => store.reload()} className="mt-4 max-w-[680px]" />
       </Frame>
     );
   }
-  const state = loadStateBody({ load, offline: false, noun: TITLE, onRetry: () => store.reload(), className: "mt-4 md:w-[calc(50%-0.5rem)]" });
+  const state = loadStateBody({ load, offline: false, noun: TITLE, onRetry: () => store.reload(), className: "mt-4 max-w-[680px]" });
   if (state !== null) return <Frame {...frame}>{state}</Frame>;
 
   const tab = tabs.find((t) => t.id === activeTabId);
   const tabName = tab?.name ?? TITLE;
+  const picOf = (i: ItemName) => itemEmoji(i.name, i.itemKind === "supply" ? null : groups.find((g) => g.id !== null && g.id === i.genreId)?.name, i.itemKind);
   const matches = candidatesFor(name, candidates);
 
   const add = (value: string) => {
@@ -180,12 +188,12 @@ export function ShoppingListView() {
     });
   };
   const checkedCount = checkedEntries(entries).length;
-  const auto = (variant: "default" | "secondary") =>
-    autoCount > 0 && (
-      <Button type="button" variant={variant} className="w-full" onClick={addAuto}>
-        いつもの・減ったものを追加({autoCount}件)
-      </Button>
-    );
+  const leftCount = entries.length - checkedCount;
+  const auto = autoCount > 0 && (
+    <Button type="button" className="h-11 w-full rounded-field text-sm" onClick={addAuto}>
+      いつもの・減ったものを追加({autoCount}件)
+    </Button>
+  );
 
   const namingCard = naming && <TabNameForm key={naming === "rename" ? activeTabId : "new"} initial={naming === "rename" ? tabName : null} onSubmit={submitTabName} onCancel={closeNaming} />;
   // リストが1つも無い(OD-stock-route-06): 入力欄・メモ・⋯ も出さない
@@ -195,9 +203,8 @@ export function ShoppingListView() {
         {namingCard || (
           <div onClickCapture={swallow}>
             <NoListCard
-              className="mt-4 md:w-[calc(50%-0.5rem)]"
               action={
-                <Button type="button" className="w-full" onClick={() => setNaming("new")}>
+                <Button type="button" onClick={() => setNaming("new")}>
                   リストを作る
                 </Button>
               }
@@ -211,7 +218,8 @@ export function ShoppingListView() {
   return (
     <Frame
       {...frame}
-      headerRight={<TabMenu name={tab.name} checkedCount={checkedCount} onRename={() => setNaming("rename")} onRemove={() => removeTab(tab.id)} />}
+      titleNote={leftCount > 0 ? `あと${leftCount}件` : undefined}
+      actions={<TabMenu checkedCount={checkedCount} onRename={() => setNaming("rename")} onRemove={() => removeTab(tab.id)} />}
     >
       <TabStrip
         tabs={tabs}
@@ -223,51 +231,45 @@ export function ShoppingListView() {
         onNew={() => (tabs.length >= MAX_TABS ? notify(MSG_TAB_LIMIT) : setNaming("new"))}
       />
       {namingCard}
-      <AddForm variant="top" name={name} setName={setName} onAdd={add} candidates={matches} />
+      <MemoEntryLink href={shoppingMemoHref()} body={memo} className="md:hidden" />
+      <AddForm variant="top" name={name} setName={setName} onAdd={add} candidates={matches} pic={picOf} />
       {/* 下の余白: 通知が出ている間も、最後の行まで送って見られる */}
-      <div onClickCapture={swallow} className="mt-1 pb-20 md:mt-4 md:grid md:grid-cols-[1fr_17.5rem] md:gap-4 lg:grid-cols-[1fr_20rem]">
+      <div onClickCapture={swallow} className="pb-20 md:grid md:grid-cols-[1fr_16rem] md:gap-7 lg:grid-cols-[1fr_18.125rem]">
         <div>
+          <AddForm variant="row" name={name} setName={setName} onAdd={add} candidates={matches} pic={picOf} />
           {/* 電波の知らせは左の列の中。出入りしても、iPad で打っている右のメモの欄が動かない */}
           {offline && (
-            <OfflineNote className="mt-3 mb-4 md:mt-0" pending={pendingCount}>
+            <OfflineNote className="mt-3" pending={pendingCount}>
               {OFFLINE_BODY}
             </OfflineNote>
           )}
-          {!offline && stuck && <PendingLine className="mt-3 mb-4 md:mt-0" count={pendingCount} />}
-          <MemoEntryLink href={shoppingMemoHref()} title="買い物メモ" body={memo} emptyText="まだ何も書いていません" className="mb-4 md:hidden" />
+          {!offline && stuck && <PendingLine className="mt-3" count={pendingCount} />}
           {entries.length === 0 && (
-            <StateCard title={`「${tabName}」は空です`} className="mb-4" action={auto("default") || undefined}>
-              入力欄から品物を追加できます。
-            </StateCard>
+            <EmptyState pic="🧺" title={`「${tabName}」は空です`} action={auto || undefined}>
+              上の欄から品物を追加できます。
+            </EmptyState>
           )}
-          <Card as="section" className={cn(entries.length === 0 && "hidden md:block")}>
-            <AddForm variant="row" name={name} setName={setName} onAdd={add} candidates={matches} />
-            <ShoppingRows
-              key={activeTabId}
-              sections={sections}
-              items={candidates}
-              groups={groups}
-              offline={offline || stockSnap.connection === "offline" || stockSnap.load !== "ready"}
-              onGenre={setGenre}
-              onToggle={(id) => store.toggle(id)}
-              onRemove={(id) => undoable(store.remove(id))}
-              onQuantity={(id, q) => store.setQuantity(id, q)}
-              onMove={(id, to) => store.move(id, to)}
-            />
-          </Card>
-          {checkedCount > 0 && (
-            <Button type="button" variant="secondary" className="mt-4 w-full" onClick={() => undoable(store.removeChecked())}>
-              買ったものを消す({checkedCount}件)
-            </Button>
-          )}
-          {entries.length > 0 && <div className="mt-4 empty:hidden">{auto("secondary")}</div>}
+          <ShoppingRows
+            key={activeTabId}
+            sections={sections}
+            items={candidates}
+            groups={groups}
+            offline={offline || stockSnap.connection === "offline" || stockSnap.load !== "ready"}
+            beforeChecked={entries.length > 0 && auto && <div className="mt-3">{auto}</div>}
+            onRemoveChecked={() => undoable(store.removeChecked())}
+            onGenre={setGenre}
+            onToggle={(id) => store.toggle(id)}
+            onRemove={(id) => undoable(store.remove(id))}
+            onQuantity={(id, q) => store.setQuantity(id, q)}
+            onMove={(id, to) => store.move(id, to)}
+          />
         </div>
-        <Card as="section" className="hidden min-h-80 flex-col md:flex">
-          <h2 className="text-lg font-heading">買い物メモ</h2>
-          {/* 見出しの下の1行。いつも場所を取る(折り返して入力欄が下がらない。OD-stock-lists-07 A) */}
-          <MemoSaveNote state={memoSave} className="text-left" />
-          <Textarea key={activeTabId} aria-label="買い物メモ" className="mt-2 min-h-56 flex-1 rounded-lg" value={memo} maxLength={10_000} onChange={(e) => store.setMemo(e.target.value)} />
-        </Card>
+        <section className="hidden min-h-100 flex-col rounded-lg bg-grouped px-4.5 py-4 md:flex">
+          {/* 保存の表示は題名の下の行。横に並べると、文の長さで折り返して、打っている欄が動く */}
+          <h2 className="text-base font-strong">買い物メモ</h2>
+          <MemoSaveNote state={memoSave} className="text-xs" />
+          <Textarea key={activeTabId} aria-label="買い物メモ" className="mt-2.5 min-h-56 flex-1" value={memo} maxLength={10_000} onChange={(e) => store.setMemo(e.target.value)} />
+        </section>
       </div>
     </Frame>
   );

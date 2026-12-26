@@ -1,10 +1,11 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { CircleAlert, Eye, EyeOff } from "lucide-react";
+import { CircleAlert } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Group } from "@/components/stock/card";
 import type { SignInFailure } from "@/lib/supabase/auth";
 import { useAuth } from "./auth-context";
 import { EntryFrame, NameRow } from "./entry-frame";
@@ -72,20 +73,23 @@ export function LoginView() {
 
   return (
     <EntryFrame>
-      <NameRow />
-      <h1 className="mt-6 text-2xl font-heading">ログイン</h1>
+      <NameRow as="h1" />
       {noticeText ? (
-        <p role="status" className="mt-4 rounded-lg bg-muted px-4 py-3 text-base text-foreground">
+        <p role="status" className="mt-6 rounded-field bg-card px-4 py-3 text-sm text-foreground">
           {noticeText}
         </p>
       ) : null}
-      <form noValidate onSubmit={onSubmit} className="mt-6">
-        <div>
-          <Label htmlFor="login-email">メールアドレス</Label>
-          <Input
+      <form noValidate onSubmit={onSubmit} className="mt-7">
+        <Group>
+          <div className="pr-3.5">
+            <div className="flex min-h-12.5 items-center gap-2">
+              <Label htmlFor="login-email" className="w-29 shrink-0 type-section">
+                メールアドレス
+              </Label>
+              <Input
+                bare
             id="login-email"
             ref={emailRef}
-            className="mt-2"
             type="email"
             name="email"
             autoComplete="username"
@@ -103,19 +107,22 @@ export function LoginView() {
               setEmailError(null);
             }}
           />
+            </div>
           {emailError ? (
-            <p id="login-email-error" className="mt-2 text-base text-destructive">
+            <p id="login-email-error" className="pb-2.5 type-note text-destructive">
               {emailError}
             </p>
           ) : null}
         </div>
-        <div className="mt-4">
-          <Label htmlFor="login-password">パスワード</Label>
-          <div className="relative mt-2">
+          <div className="pr-1.5">
+          <div className="flex min-h-12.5 items-center gap-2">
+            <Label htmlFor="login-password" className="w-29 shrink-0 type-section">
+              パスワード
+            </Label>
             <Input
+              bare
               id="login-password"
               ref={passwordRef}
-              className="pr-13"
               type={show ? "text" : "password"}
               name="password"
               autoComplete="current-password"
@@ -132,32 +139,32 @@ export function LoginView() {
             <Button
               type="button"
               variant="ghost"
-              size="icon"
+              size="text"
               aria-label="パスワードを表示"
               aria-pressed={show}
-              className="absolute top-0.5 right-0.5"
               onClick={() => setShow((v) => !v)}
             >
-              {show ? <EyeOff aria-hidden="true" className="size-5" /> : <Eye aria-hidden="true" className="size-5" />}
+              {show ? "隠す" : "表示"}
             </Button>
           </div>
           {passwordError ? (
-            <p id="login-password-error" className="mt-2 text-base text-destructive">
+            <p id="login-password-error" className="pb-2.5 type-note text-destructive">
               {passwordError}
             </p>
           ) : null}
         </div>
+        </Group>
         {resultError ? (
-          <div role="alert" className="mt-4 flex items-start gap-3 rounded-lg bg-alert px-4 py-3 text-base text-alert-foreground">
+          <div role="alert" className="mt-4 flex items-start gap-3 rounded-field bg-secondary px-4 py-3 text-sm text-destructive">
             <CircleAlert aria-hidden="true" className="mt-0.5 size-5 shrink-0" />
             <p>{ERROR_TEXT[resultError]}</p>
           </div>
         ) : null}
-        <Button type="submit" className="mt-6 w-full" aria-disabled={sending ? true : undefined}>
+        <Button type="submit" className="mt-4.5 w-full" aria-disabled={sending ? true : undefined}>
           {sending ? "ログインしています…" : "ログイン"}
         </Button>
       </form>
-      <p className="mt-4 text-base text-muted-foreground">パスワードを忘れたときは、管理者に聞いてください。</p>
+      <p className="mt-3.5 text-center type-note text-muted-foreground">パスワードを忘れたときは、管理者に聞いてください。</p>
     </EntryFrame>
   );
 }

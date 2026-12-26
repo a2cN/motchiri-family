@@ -10,12 +10,12 @@ export function UnlinkedView() {
   return (
     <EntryFrame>
       <NameRow />
-      <h1 className="mt-6 text-2xl font-heading">まだ世帯に入っていません</h1>
+      <h1 className="mt-6 text-center type-title">まだ世帯に入っていません</h1>
       <p className="mt-4 text-base text-foreground">
         このアカウントは、まだ世帯に結びついていないため、使えません。管理者に、世帯に入れてもらってください。
       </p>
       <p className="mt-2 text-base text-muted-foreground">入れてもらったら、いったんログアウトして、もう一度ログインしてください。</p>
-      <Button type="button" variant="secondary" className="mt-6 w-full" onClick={() => void signOut()}>
+      <Button type="button" variant="ghost" className="mt-6 w-full bg-card" onClick={() => void signOut()}>
         ログアウト
       </Button>
     </EntryFrame>

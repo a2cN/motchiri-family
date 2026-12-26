@@ -2,7 +2,9 @@ import { expect, test, type Page, type TestInfo } from "@playwright/test";
 import { findBottomOverlap, findHorizontalOverflow, findSmallInputs, findSmallTapTargets } from "./checks";
 import { sql } from "./db";
 import { addManual, checkbox, chooseMenu, goOffline, memoBox, rowOf, writeMemo } from "./shopping-helpers";
-import { openShoppingList, resetMasters, resetShopping, seedShopping, seedStock, seedSupplies, shotPath, stockHousehold } from "./stock-helpers";
+import {
+  openShoppingList, resetMasters, resetShopping, seedShopping, seedStock, seedSupplies, shotPath, stockHousehold, settingRow,
+} from "./stock-helpers";
 
 // 倉庫 run 3b(stock-shopping)の実際の画面のスクリーンショットと検査(30_architecture.md Interfaces §12)。
 // 出力先は E2E_SCREENSHOT_DIR/<プロジェクト名>/(ファイル名は ls-<状態>.png = 開いた直後の見える範囲、ls-<状態>-scrolled.png = 一番下までスクロールした見える範囲)。
@@ -39,12 +41,12 @@ type Shot = { name: string; url: string; heading: string; prepare?: (page: Page,
 const itemId = (h: string, name: string) => String(sql(`select id from public.item where household_id = '${h}' and name = '${name}'`)[0].id);
 
 const shots: Shot[] = [
-  { name: "stock", url: "stock/", heading: "もっちり倉庫" },
+  { name: "stock", url: "stock/", heading: "食材" },
   { name: "supply", url: "stock/supply/", heading: "日用品" },
   {
     name: "shopping-list",
     url: "stock/shopping-list/",
-    heading: "買い物リスト",
+    heading: "買い物",
     prepare: async (page) => {
       await addManual(page, "豆乳");
       await checkbox(page, "牛乳").click();
@@ -54,7 +56,7 @@ const shots: Shot[] = [
   {
     name: "shopping-list-offline",
     url: "stock/shopping-list/",
-    heading: "買い物リスト",
+    heading: "買い物",
     prepare: async (page) => {
       await goOffline(page);
       await expect(page.getByText("電波がありません")).toBeVisible();
@@ -63,7 +65,7 @@ const shots: Shot[] = [
   {
     name: "shopping-list-pending",
     url: "stock/shopping-list/",
-    heading: "買い物リスト",
+    heading: "買い物",
     prepare: async (page) => {
       await goOffline(page);
       await addManual(page, "豆乳");
@@ -74,7 +76,7 @@ const shots: Shot[] = [
   {
     name: "shopping-list-duplicate",
     url: "stock/shopping-list/",
-    heading: "買い物リスト",
+    heading: "買い物",
     prepare: async (page) => {
       await addManual(page, "豆乳");
       await expect(rowOf(page, "豆乳")).toBeVisible();
@@ -85,7 +87,7 @@ const shots: Shot[] = [
   {
     name: "shopping-list-typing",
     url: "stock/shopping-list/",
-    heading: "買い物リスト",
+    heading: "買い物",
     prepare: async (page) => {
       await page.locator('input[id^="shopping-add-"]:visible').fill("豆");
     },
@@ -146,7 +148,7 @@ const shots: Shot[] = [
     url: "",
     heading: "品物の編集",
     prepare: async (page) => {
-      await page.getByRole("button", { name: "残量で管理に変える" }).click();
+      await settingRow(page, "管理のしかた").click();
     },
   },
   { name: "items-food", url: "stock/items/?kind=food", heading: "品物の一覧" },

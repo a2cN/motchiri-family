@@ -1,24 +1,25 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Toaster } from "@/components/ui/sonner";
 import { itemsHref, mastersHref, type StockOrigin } from "@/modules/stock/routes";
+import { ActionMenu } from "./action-menu";
+import { BackIcon, PlusIcon } from "./icons";
 import { STOCK_SECTIONS, type StockSectionKey } from "./sections";
 import { cn } from "cn";
 
-// 画面の枠(docs/design/stock-supply/README.md、docs/design/stock/ の Component Specs)。
-// 下のタブ(スマホ・iPad 縦。上の階層の画面だけ)、左のサイドバー(iPad 横。サブ画面にも)、ヘッダーの右の「品物」「マスタ」(iPad 横では出さない)。
-// 幅の区切り: 768px 未満 = スマホ、768〜1023px = iPad 縦(md)、1024px 以上 = iPad 横(lg)。本文は最大 792px。
+// 画面の枠(正典 docs/design/ui-refresh/)。
+// 下のタブ(スマホ・iPad 縦。上の階層の画面だけ)、左のサイドバー(iPad 横。サブ画面にも)、上の「‹」、右上の ＋ と ⋯。
+// 幅の区切り: 768px 未満 = スマホ、768〜1023px = iPad 縦(md)、1024px 以上 = iPad 横(lg)。本文は最大 680px(wide は買い物リスト)。
 // タブとサイドバーの項目は STOCK_SECTIONS(sections.ts)の設定 1 つから描く(30 S-09)。
-
-const FRAME = "mx-auto flex h-14 w-full items-center px-6 md:px-8";
 
 export function StockToaster() {
   return (
     <Toaster
       offset={{ bottom: "var(--toast-bottom, calc(24px + var(--safe-bottom)))" }}
-      mobileOffset={{ bottom: "var(--toast-bottom, calc(24px + var(--safe-bottom)))", left: 24, right: 24 }}
+      mobileOffset={{ bottom: "var(--toast-bottom, calc(24px + var(--safe-bottom)))", left: 16, right: 16 }}
       style={{ "--width": "480px" } as React.CSSProperties}
     />
   );
@@ -72,8 +73,8 @@ export type Active = StockSectionKey | null;
 
 function Tabs({ active }: { active: Active }) {
   return (
-    <nav aria-label="倉庫の画面" className="border-t border-border bg-card pb-tabs lg:hidden">
-      <ul className="mx-auto flex max-w-[35rem] px-6 md:px-0">
+    <nav aria-label="倉庫の画面" className="border-t border-border bg-background pb-tabs lg:hidden">
+      <ul className="mx-auto flex max-w-[35rem] px-4">
         {STOCK_SECTIONS.filter((x) => x.tab).map(({ key, href, label, icon: Icon }) => {
           const current = active === key;
           return (
@@ -81,12 +82,10 @@ function Tabs({ active }: { active: Active }) {
               <Link
                 href={href}
                 aria-current={current ? "page" : undefined}
-                className={cn("flex h-16 flex-col items-center justify-center gap-0.5 no-underline", current ? "font-strong text-foreground" : "text-muted-foreground")}
+                className={cn("press flex h-13 flex-col items-center justify-center gap-0.5 type-tab no-underline", current ? "font-strong text-accent-strong" : "text-muted-foreground")}
               >
-                <span className={cn("flex h-8 w-14 items-center justify-center rounded-control", current && "bg-primary")}>
-                  <Icon aria-hidden="true" className="size-6" />
-                </span>
-                <span className="text-base">{label}</span>
+                <Icon className="size-5.5" />
+                <span>{label}</span>
               </Link>
             </li>
           );
@@ -98,15 +97,14 @@ function Tabs({ active }: { active: Active }) {
 
 function Sidebar({ active }: { active: Active }) {
   return (
-    <div data-stock-sidebar="" className="fixed inset-y-0 left-0 hidden w-60 flex-col border-r border-border bg-card pt-safe-top lg:flex">
-      <div className="px-3 pt-2">
-        <Link href="/" className="inline-flex min-h-11 min-w-11 items-center text-lg text-foreground no-underline">
-          <span aria-hidden="true">‹ </span>トップ
-        </Link>
-        <div className="mt-2 text-lg font-heading">もっちり倉庫</div>
-      </div>
-      <nav aria-label="倉庫の画面" className="mt-4">
-        <ul>
+    <div data-stock-sidebar="" className="fixed inset-y-0 left-0 hidden w-58 flex-col border-r border-border bg-grouped px-3.5 pt-safe-top lg:flex">
+      <Link href="/" className="press mt-6 inline-flex h-11 w-fit items-center gap-0.5 pr-2.5 text-base text-accent-strong no-underline">
+        <BackIcon />
+        トップ
+      </Link>
+      <div className="mx-3 mt-2 mb-2.5 text-xl font-heading">もっちり倉庫</div>
+      <nav aria-label="倉庫の画面">
+        <ul className="flex flex-col gap-0.5">
           {STOCK_SECTIONS.filter((x) => x.sidebar).map(({ key, href, label, icon: Icon }) => {
             const current = active === key;
             return (
@@ -114,12 +112,9 @@ function Sidebar({ active }: { active: Active }) {
                 <Link
                   href={href}
                   aria-current={current ? "page" : undefined}
-                  className={cn(
-                    "flex h-12 items-center gap-3 border-l-4 px-3 text-base no-underline",
-                    current ? "border-foreground bg-primary font-strong text-primary-foreground" : "border-transparent text-foreground",
-                  )}
+                  className={cn("press flex h-11 items-center gap-3 rounded-control px-3 text-base no-underline", current ? "bg-primary font-strong text-primary-foreground" : "text-foreground")}
                 >
-                  <Icon aria-hidden="true" className="size-6" />
+                  <Icon className="size-5" />
                   {label}
                 </Link>
               </li>
@@ -153,87 +148,121 @@ function BottomStack({ children }: { children: React.ReactNode }) {
     };
   }, []);
   return (
-    <div ref={ref} data-bottom-stack="" className="fixed inset-x-0 bottom-0 flex flex-col lg:left-60">
+    <div ref={ref} data-bottom-stack="" className="fixed inset-x-0 bottom-0 flex flex-col lg:left-58">
       {children}
     </div>
   );
 }
 
+/** 右上の ＋(品物の登録など)。画面ごとに1つ */
+export function AddLink({ href, label }: { href: string; label: string }) {
+  return (
+    <Link href={href} aria-label={label} className="press flex size-11 items-center justify-center rounded-control no-underline">
+      <span className="flex size-8 items-center justify-center rounded-full bg-primary text-primary-foreground">
+        <PlusIcon />
+      </span>
+    </Link>
+  );
+}
+
+/** 食材・日用品の ⋯。「品物の一覧」と「マスタ」(iPad 横はサイドバーにもある) */
+export function StockMenu({ from }: { from: StockOrigin }) {
+  const router = useRouter();
+  return (
+    <ActionMenu
+      label="その他"
+      actions={[
+        { label: "品物の一覧", onSelect: () => router.push(itemsHref({ from, kind: from === "supply" ? "supply" : "food" })) },
+        { label: "マスタ", onSelect: () => router.push(mastersHref({ from })) },
+      ]}
+    />
+  );
+}
+
+/** 「‹」の行き先の名前 */
+function backLabel(href: string): string {
+  const path = href.split("?")[0];
+  return { "/": "トップ", "/stock/": "食材", "/stock/supply/": "日用品", "/stock/shopping-list/": "買い物", "/stock/items/": "品物" }[path] ?? "もどる";
+}
+
 export function Frame({
-  back,
-  backHref,
-  headerNav,
+  backHref = "/",
   level = "sub",
   active = null,
   title,
-  headerRight,
+  titleHidden = false,
+  titleNote,
+  lead,
+  headerNote,
+  actions,
   bar,
-  barAllSizes = false,
-  widthClass = "max-w-[792px]",
+  surface = "plain",
+  wide = false,
   children,
 }: {
-  back: "top" | "list";
-  /** 「‹ もどる」の行き先(省略時: top は /、list は /stock/) */
+  /** 「‹」の行き先 */
   backHref?: string;
-  /** ヘッダーの右の「品物」「マスタ」(上の階層の画面だけ。スマホと iPad 縦。iPad 横は出さない)。値は開いた元(戻り先と種別の初期値になる) */
-  headerNav?: StockOrigin;
   /** top = 上の階層の画面(下のタブを出す。スマホと iPad 縦)、sub = サブ画面(タブなし。サイドバーは iPad 横のどちらにも出る) */
   level?: "top" | "sub";
   /** サイドバー・タブで選ばれた見た目にする項目 */
   active?: Active;
   title: string;
-  /** h1 の行の右(iPad 以上で出す「＋ 品物の登録」) */
-  headerRight?: React.ReactNode;
+  /** 題名を目に見せない(品物の編集は、品物名の欄が題名の代わり) */
+  titleHidden?: boolean;
+  /** 題名の右の小さい文字(あとN件) */
+  titleNote?: string;
+  /** 題名の下の説明 */
+  lead?: React.ReactNode;
+  /** 「‹」の段の右の小さい文字(自動で保存、N件) */
+  headerNote?: React.ReactNode;
+  /** 右上のボタン(＋、⋯) */
+  actions?: React.ReactNode;
+  /** 下に固定する主なボタン */
   bar?: React.ReactNode;
-  barAllSizes?: boolean;
-  widthClass?: string;
+  /** plain = 白地の一覧、grouped = 灰色の地に白いまとまり(入力・設定) */
+  surface?: "plain" | "grouped";
+  /** 買い物リスト: iPad で右にメモを並べる幅 */
+  wide?: boolean;
   children: React.ReactNode;
 }) {
   const typing = useTyping();
-  const tabs = level === "top";
-  const showStack = (bar || tabs) && !typing;
+  const top = level === "top";
+  const showStack = (bar || top) && !typing;
+  const width = wide ? "max-w-5xl px-5 md:px-9" : surface === "grouped" ? "max-w-[712px] px-4" : "max-w-[720px] px-5";
+  const grouped = surface === "grouped";
   return (
-    <div className="flex min-h-dvh flex-1 flex-col lg:pl-60">
+    <div data-surface={surface} className={cn("flex min-h-dvh flex-1 flex-col lg:pl-58", grouped ? "bg-grouped" : "bg-background")}>
       <Sidebar active={active} />
-      <header className="border-b border-border bg-background pt-safe-top">
-        <div className={cn(FRAME, "max-w-[792px] justify-between")}>
+      <div className={cn("relative mx-auto flex w-full flex-1 flex-col pt-safe-top", width)}>
+        <header className={cn("flex h-11 items-center justify-between md:mt-7", top && "lg:hidden")}>
           <Link
-            href={backHref ?? (back === "top" ? "/" : "/stock/")}
-            className="inline-flex min-h-11 min-w-11 items-center text-lg font-strong text-foreground no-underline"
+            href={backHref}
+            aria-label={top ? "トップ" : `${backLabel(backHref)}にもどる`}
+            className={cn("press -ml-2 inline-flex h-11 min-w-11 items-center gap-0.5 pr-2.5 text-base text-accent-strong no-underline", top && "justify-center pr-0")}
           >
-            <span aria-hidden="true">‹ </span>
-            {back === "top" ? "トップ" : "もどる"}
+            <BackIcon />
+            {!top && backLabel(backHref)}
           </Link>
-          {headerNav && (
-            <nav aria-label="倉庫のほかの画面" className="flex items-center gap-2 lg:hidden">
-              <Link href={itemsHref({ from: headerNav, kind: headerNav === "supply" ? "supply" : "food" })} className="inline-flex min-h-11 min-w-11 items-center justify-center text-base text-foreground no-underline">
-                品物
-              </Link>
-              <Link href={mastersHref({ from: headerNav })} className="inline-flex min-h-11 min-w-11 items-center justify-center text-base text-foreground no-underline">
-                マスタ
-              </Link>
-            </nav>
-          )}
-        </div>
-      </header>
-      <main className={cn("mx-auto w-full flex-1 px-6 pt-6 md:px-8", widthClass)} style={{ paddingBottom: "calc(var(--bottom-stack-h, 0px) + 24px + var(--safe-bottom))" }}>
-        <div className="flex items-center justify-between gap-3">
-          <h1 className="text-2xl font-heading">{title}</h1>
-          {headerRight}
-        </div>
-        {children}
-      </main>
+          {headerNote && <span className="pr-1 type-note text-muted-foreground">{headerNote}</span>}
+        </header>
+        <main className={cn("w-full flex-1", top && "lg:pt-7")} style={{ paddingBottom: "calc(var(--bottom-stack-h, 0px) + 28px + var(--safe-bottom))" }}>
+          <div className={cn(titleHidden ? "sr-only" : "flex items-baseline gap-2 md:min-h-12 md:items-center", grouped && !titleHidden && "px-1")}>
+            <h1 className="type-title">{title}</h1>
+            {titleNote && <span className="type-section text-muted-foreground md:pt-2">{titleNote}</span>}
+          </div>
+          {lead && <p className={cn("mt-0.5 text-sm break-words text-muted-foreground", grouped && "px-1")}>{lead}</p>}
+          {children}
+        </main>
+        {actions && <div className={cn("page-actions flex", wide && "md:right-6")}>{actions}</div>}
+      </div>
       {showStack && (
         <BottomStack>
           {bar && (
-            <div
-              className={cn("relative border-t border-border bg-card px-6 pt-3", !barAllSizes && "md:hidden")}
-              style={{ paddingBottom: tabs ? "0.75rem" : "calc(0.75rem + var(--safe-bottom))" }}
-            >
-              <div className="mx-auto w-full max-w-[40rem]">{bar}</div>
+            <div className="border-t border-border bg-background pt-2.5" style={{ paddingBottom: top ? "0.625rem" : "max(0.875rem, var(--safe-bottom))" }}>
+              <div className="mx-auto w-full max-w-[712px] px-5">{bar}</div>
             </div>
           )}
-          {tabs && <Tabs active={active} />}
+          {top && <Tabs active={active} />}
         </BottomStack>
       )}
     </div>
