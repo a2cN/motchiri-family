@@ -7,7 +7,7 @@ import { Toaster } from "@/components/ui/sonner";
 import { itemsHref, mastersHref, type StockOrigin } from "@/modules/stock/routes";
 import { ActionMenu } from "./action-menu";
 import { BackIcon, PlusIcon } from "./icons";
-import { STOCK_SECTIONS, type StockSectionKey } from "./sections";
+import { STOCK_NAV, type ModuleNav } from "./sections";
 import { cn } from "cn";
 
 // 画面の枠(正典 docs/design/ui-refresh/)。
@@ -69,13 +69,13 @@ function useTyping(): boolean {
   return typing;
 }
 
-export type Active = StockSectionKey | null;
+export type Active = string | null;
 
-function Tabs({ active }: { active: Active }) {
+function Tabs({ active, nav }: { active: Active; nav: ModuleNav }) {
   return (
-    <nav aria-label="倉庫の画面" className="border-t border-border bg-background pb-tabs lg:hidden">
+    <nav aria-label={nav.label} className="border-t border-border bg-background pb-tabs lg:hidden">
       <ul className="mx-auto flex max-w-[35rem] px-4">
-        {STOCK_SECTIONS.filter((x) => x.tab).map(({ key, href, label, icon: Icon }) => {
+        {nav.sections.filter((x) => x.tab).map(({ key, href, label, icon: Icon }) => {
           const current = active === key;
           return (
             <li key={key} className="flex-1">
@@ -95,17 +95,17 @@ function Tabs({ active }: { active: Active }) {
   );
 }
 
-function Sidebar({ active }: { active: Active }) {
+function Sidebar({ active, nav }: { active: Active; nav: ModuleNav }) {
   return (
     <div data-stock-sidebar="" className="fixed inset-y-0 left-0 hidden w-58 flex-col border-r border-border bg-grouped px-3.5 pt-safe-top lg:flex">
       <Link href="/" className="press mt-6 inline-flex h-11 w-fit items-center gap-0.5 pr-2.5 text-base text-accent-strong no-underline">
         <BackIcon />
         トップ
       </Link>
-      <div className="mx-3 mt-2 mb-2.5 text-xl font-heading">もっちり倉庫</div>
-      <nav aria-label="倉庫の画面">
+      <div className="mx-3 mt-2 mb-2.5 text-xl font-heading">{nav.title}</div>
+      <nav aria-label={nav.label}>
         <ul className="flex flex-col gap-0.5">
-          {STOCK_SECTIONS.filter((x) => x.sidebar).map(({ key, href, label, icon: Icon }) => {
+          {nav.sections.filter((x) => x.sidebar).map(({ key, href, label, icon: Icon }) => {
             const current = active === key;
             return (
               <li key={key}>
@@ -182,13 +182,15 @@ export function StockMenu({ from }: { from: StockOrigin }) {
 /** 「‹」の行き先の名前 */
 function backLabel(href: string): string {
   const path = href.split("?")[0];
-  return { "/": "トップ", "/stock/": "食材", "/stock/supply/": "日用品", "/stock/shopping-list/": "買い物", "/stock/items/": "品物" }[path] ?? "もどる";
+  return { "/": "トップ", "/stock/": "食材", "/stock/supply/": "日用品", "/stock/shopping-list/": "買い物", "/stock/items/": "品物", "/chores/": "やること", "/chores/notes/": "覚書", "/chores/archive/": "アーカイブ" }[path] ?? "もどる";
 }
 
 export function Frame({
   backHref = "/",
+  cancel = false,
   level = "sub",
   active = null,
+  nav = STOCK_NAV,
   title,
   titleHidden = false,
   titleNote,
@@ -202,10 +204,14 @@ export function Frame({
 }: {
   /** 「‹」の行き先 */
   backHref?: string;
+  /** 「‹ 行き先」の代わりに「キャンセル」を出す(保存せずに戻る追加の画面) */
+  cancel?: boolean;
   /** top = 上の階層の画面(下のタブを出す。スマホと iPad 縦)、sub = サブ画面(タブなし。サイドバーは iPad 横のどちらにも出る) */
   level?: "top" | "sub";
   /** サイドバー・タブで選ばれた見た目にする項目 */
   active?: Active;
+  /** どのモジュールの項目を出すか(既定は倉庫) */
+  nav?: ModuleNav;
   title: string;
   /** 題名を目に見せない(品物の編集は、品物名の欄が題名の代わり) */
   titleHidden?: boolean;
@@ -232,16 +238,16 @@ export function Frame({
   const grouped = surface === "grouped";
   return (
     <div data-surface={surface} className={cn("flex min-h-dvh flex-1 flex-col lg:pl-58", grouped ? "bg-grouped" : "bg-background")}>
-      <Sidebar active={active} />
+      <Sidebar active={active} nav={nav} />
       <div className={cn("relative mx-auto flex w-full flex-1 flex-col pt-safe-top", width)}>
         <header className={cn("flex h-11 items-center justify-between md:mt-7", top && "lg:hidden")}>
           <Link
             href={backHref}
-            aria-label={top ? "トップ" : `${backLabel(backHref)}にもどる`}
-            className={cn("press -ml-2 inline-flex h-11 min-w-11 items-center gap-0.5 pr-2.5 text-base text-accent-strong no-underline", top && "justify-center pr-0")}
+            aria-label={top ? "トップ" : cancel ? "キャンセル" : `${backLabel(backHref)}にもどる`}
+            className={cn("press -ml-2 inline-flex h-11 min-w-11 items-center gap-0.5 pr-2.5 text-base text-accent-strong no-underline", top && "justify-center pr-0", cancel && "pl-2")}
           >
-            <BackIcon />
-            {!top && backLabel(backHref)}
+            {!cancel && <BackIcon />}
+            {!top && (cancel ? "キャンセル" : backLabel(backHref))}
           </Link>
           {headerNote && <span className="pr-1 type-note text-muted-foreground">{headerNote}</span>}
         </header>
@@ -262,7 +268,7 @@ export function Frame({
               <div className="mx-auto w-full max-w-[712px] px-5">{bar}</div>
             </div>
           )}
-          {top && <Tabs active={active} />}
+          {top && <Tabs active={active} nav={nav} />}
         </BottomStack>
       )}
     </div>
