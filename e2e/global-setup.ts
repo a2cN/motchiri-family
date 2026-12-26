@@ -25,6 +25,7 @@ const STOCK_HOUSEHOLDS: ReadonlyArray<readonly [string, readonly string[]]> = [
   ["LAYOUT_HOUSEHOLD_ID", ["LY"]],
   ["LISTS_HOUSEHOLD_ID", ["T1", "T2"]],
   ["ROUTE_HOUSEHOLD_ID", ["R1", "R2"]],
+  ["RECIPES_HOUSEHOLD_ID", ["V1", "V2"]],
 ];
 
 /**

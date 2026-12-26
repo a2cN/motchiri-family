@@ -41,6 +41,11 @@
   --control-radius: 0.5625rem;
   --segment-radius: 0.4375rem;
   --check-radius: 0.375rem;
+  /* 料理の絵の地(飾り。文字は載せない) */
+  --tint-1: #f6efe6;
+  --tint-2: #fbeee9;
+  --tint-3: #edf3ea;
+  --tint-4: #f8f0de;
   --shadow-segment: 0 1px 3px rgb(31 26 28 / 16%);
   /* 持ち上がったもの(並べ替え中の行、開いた行) */
   --shadow-lift: 0 4px 18px rgb(31 26 28 / 14%);
@@ -79,6 +84,11 @@
   --color-ring: var(--ring);
   --color-inverse: var(--inverse);
   --color-inverse-foreground: var(--inverse-foreground);
+
+  --color-tint-1: var(--tint-1);
+  --color-tint-2: var(--tint-2);
+  --color-tint-3: var(--tint-3);
+  --color-tint-4: var(--tint-4);
 
   --radius-lg: var(--radius);
   --radius-field: var(--field-radius);

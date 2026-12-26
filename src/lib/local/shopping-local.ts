@@ -106,3 +106,15 @@ export async function readOwner(): Promise<{ householdId: string; userId: string
     db.close();
   }
 }
+
+/** この端末で最後に開いていた買い物リスト(レシピの材料を入れる先の初期値)。読めなければ null */
+export async function readActiveTab(): Promise<string | null> {
+  try {
+    const db = createDb();
+    const row = await db.meta.get("activeTab");
+    db.close();
+    return row?.key === "activeTab" ? row.value : null;
+  } catch {
+    return null;
+  }
+}

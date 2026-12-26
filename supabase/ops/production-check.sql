@@ -198,6 +198,16 @@ select "check", ok, detail from (
       and not exists (select 1 from public.genre group by household_id, sort_order having count(*) > 1),
     (select count(*) from public.genre where is_supply)::text || ' / ' || (select count(*) from public.household)::text
   union all
+  select 29, 'レシピ: 9つの表の RLS、ポリシー31、保存と献立の関数(anon は実行できない)、どの世帯にも消せないタグが1つ',
+    (select count(*) from tbl where nspname = 'public' and (relname like 'recipe%' or relname = 'meal_plan_item') and relrowsecurity) = 9
+      and (select count(*) from pg_policies where schemaname = 'public' and (tablename like 'recipe%' or tablename = 'meal_plan_item')) = 31
+      and has_function_privilege('authenticated', 'public.save_recipe(uuid, uuid, jsonb, jsonb, uuid[])', 'EXECUTE')
+      and has_function_privilege('authenticated', 'public.set_meal_plan(uuid, uuid[], boolean)', 'EXECUTE')
+      and not has_function_privilege('anon', 'public.save_recipe(uuid, uuid, jsonb, jsonb, uuid[])', 'EXECUTE')
+      and not has_function_privilege('anon', 'public.set_meal_plan(uuid, uuid[], boolean)', 'EXECUTE')
+      and (select count(*) from public.recipe_tag where is_protected) = (select count(*) from public.household),
+    (select count(*) from public.recipe where deleted_at is null)::text || ' レシピ'
+  union all
   select 18, '世帯ごとの初期マスタの件数(ジャンル10・場所4・単位7)',
     (select count(*) from masters where genres < 10 or locations < 4 or units < 7) = 0,
     coalesce((select string_agg(genres::text || '・' || locations::text || '・' || units::text, ' / ') from masters), '(世帯なし)')

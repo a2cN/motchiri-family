@@ -1,7 +1,7 @@
 -- GRANT の見張り。新しいテーブルは、下の一覧に足すまで通らない。
 --  (1) anon は、public・private のどのテーブル・ビュー・シーケンスにも権限を1つも持たない
 --  (2) anon と全員(public)は、public・private の自分たちの関数(拡張機能のものを除く)を実行できない
---  (3) authenticated の権限は、一覧(household・member: SELECT、genre・location・unit・item・item_stock: 4つ、shopping_list: SELECT・INSERT・UPDATE、shopping_memo: SELECT・UPDATE、shopping_tab: SELECT・INSERT・UPDATE)と完全に一致する
+--  (3) authenticated の権限は、一覧(household・member: SELECT、genre・location・unit・item・item_stock: 4つ、shopping_list: SELECT・INSERT・UPDATE、shopping_memo: SELECT・UPDATE、shopping_tab: SELECT・INSERT・UPDATE、レシピの表は 20261226130000_recipes.sql のとおり)と完全に一致する
 -- 自己テスト: 仮のテーブルへの anon の GRANT は (1) が、一覧に無い truncate は (3) が見つける。
 begin;
 select plan(8);
@@ -54,7 +54,16 @@ select is((select count(*) from pg_temp.anon_executable_functions()), 0::bigint,
 
 select results_eq(
   $$ select * from pg_temp.authenticated_grants() $$,
-  $$ values
+  $$ select * from (values
+    ('meal_plan_item:DELETE'), ('meal_plan_item:SELECT'), ('meal_plan_item:INSERT'), ('meal_plan_item:UPDATE'),
+    ('recipe:SELECT'), ('recipe:INSERT'), ('recipe:UPDATE'),
+    ('recipe_category:DELETE'), ('recipe_category:SELECT'), ('recipe_category:INSERT'), ('recipe_category:UPDATE'),
+    ('recipe_cook:SELECT'), ('recipe_cook:INSERT'), ('recipe_cook:UPDATE'),
+    ('recipe_genre:DELETE'), ('recipe_genre:SELECT'), ('recipe_genre:INSERT'), ('recipe_genre:UPDATE'),
+    ('recipe_ingredient:DELETE'), ('recipe_ingredient:SELECT'), ('recipe_ingredient:INSERT'),
+    ('recipe_note:SELECT'), ('recipe_note:INSERT'), ('recipe_note:UPDATE'),
+    ('recipe_tag:DELETE'), ('recipe_tag:SELECT'), ('recipe_tag:INSERT'), ('recipe_tag:UPDATE'),
+    ('recipe_tag_link:DELETE'), ('recipe_tag_link:SELECT'), ('recipe_tag_link:INSERT'),
     ('genre:DELETE'), ('genre:INSERT'), ('genre:SELECT'), ('genre:UPDATE'),
     ('household:SELECT'),
     ('item:DELETE'), ('item:INSERT'), ('item:SELECT'), ('item:UPDATE'),
@@ -64,7 +73,7 @@ select results_eq(
     ('shopping_list:INSERT'), ('shopping_list:SELECT'), ('shopping_list:UPDATE'),
     ('shopping_memo:SELECT'), ('shopping_memo:UPDATE'),
     ('shopping_tab:INSERT'), ('shopping_tab:SELECT'), ('shopping_tab:UPDATE'),
-    ('unit:DELETE'), ('unit:INSERT'), ('unit:SELECT'), ('unit:UPDATE') $$,
+    ('unit:DELETE'), ('unit:INSERT'), ('unit:SELECT'), ('unit:UPDATE')) as v order by column1 collate "C" $$,
   '(3) authenticated の権限が、一覧(household・member: SELECT、genre・location・unit・item・item_stock: SELECT・INSERT・UPDATE・DELETE)と完全に一致する'
 );
 

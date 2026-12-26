@@ -3,7 +3,7 @@ import type { GenreGroup } from "@/modules/stock/masters";
 import type { RegistrationInput } from "@/modules/stock/registration";
 import type { ItemKind, StockLevel } from "@/modules/stock/types";
 
-/** 発生元(語彙 source)。recipe は将来(ST-L09)で、いまは作らない */
+/** 発生元(語彙 source)。recipe は献立の材料(MP-F05) */
 export type ShoppingSource = "regular" | "low" | "out" | "manual" | "recipe";
 
 /** 最初のタブの名前 */

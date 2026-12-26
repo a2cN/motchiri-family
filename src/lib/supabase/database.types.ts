@@ -135,6 +135,32 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"meal_plan_item": {
+                  Row: {
+                    "created_at": string,"household_id": string,"id": string,"recipe_id": string,"sort_order": number,"updated_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"household_id": string,"id"?: string,"recipe_id": string,"sort_order": number,"updated_at"?: string
+                  }
+                  Update: {
+                    "created_at"?: string,"household_id"?: string,"id"?: string,"recipe_id"?: string,"sort_order"?: number,"updated_at"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "meal_plan_item_household_id_fkey"
+      columns: ["household_id"]
+isOneToOne: false
+      referencedRelation: "household"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "meal_plan_item_household_id_recipe_id_fkey"
+      columns: ["household_id","recipe_id"]
+isOneToOne: true
+      referencedRelation: "recipe"
+      referencedColumns: ["household_id","id"]
+    }
+                  ]
                 },"member": {
                   Row: {
                     "created_at": string,"household_id": string,"user_id": string
@@ -153,6 +179,214 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "household"
       referencedColumns: ["id"]
+    }
+                  ]
+                },"recipe": {
+                  Row: {
+                    "active_minutes": number | null,"category_id": string | null,"created_at": string,"deleted_at": string | null,"genre_id": string | null,"household_id": string,"id": string,"name": string,"steps": string,"total_minutes": number | null,"updated_at": string,"url": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "active_minutes"?: number | null,"category_id"?: string | null,"created_at"?: string,"deleted_at"?: string | null,"genre_id"?: string | null,"household_id": string,"id"?: string,"name": string,"steps"?: string,"total_minutes"?: number | null,"updated_at"?: string,"url"?: string
+                  }
+                  Update: {
+                    "active_minutes"?: number | null,"category_id"?: string | null,"created_at"?: string,"deleted_at"?: string | null,"genre_id"?: string | null,"household_id"?: string,"id"?: string,"name"?: string,"steps"?: string,"total_minutes"?: number | null,"updated_at"?: string,"url"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "recipe_household_id_category_id_fkey"
+      columns: ["household_id","category_id"]
+isOneToOne: false
+      referencedRelation: "recipe_category"
+      referencedColumns: ["household_id","id"]
+    },{
+      foreignKeyName: "recipe_household_id_fkey"
+      columns: ["household_id"]
+isOneToOne: false
+      referencedRelation: "household"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "recipe_household_id_genre_id_fkey"
+      columns: ["household_id","genre_id"]
+isOneToOne: false
+      referencedRelation: "recipe_genre"
+      referencedColumns: ["household_id","id"]
+    }
+                  ]
+                },"recipe_category": {
+                  Row: {
+                    "created_at": string,"household_id": string,"id": string,"name": string,"updated_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"household_id": string,"id"?: string,"name": string,"updated_at"?: string
+                  }
+                  Update: {
+                    "created_at"?: string,"household_id"?: string,"id"?: string,"name"?: string,"updated_at"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "recipe_category_household_id_fkey"
+      columns: ["household_id"]
+isOneToOne: false
+      referencedRelation: "household"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"recipe_cook": {
+                  Row: {
+                    "cooked_on": string,"created_at": string,"deleted_at": string | null,"household_id": string,"id": string,"meal_plan_item_id": string | null,"recipe_id": string,"updated_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "cooked_on"?: string,"created_at"?: string,"deleted_at"?: string | null,"household_id": string,"id"?: string,"meal_plan_item_id"?: string | null,"recipe_id": string,"updated_at"?: string
+                  }
+                  Update: {
+                    "cooked_on"?: string,"created_at"?: string,"deleted_at"?: string | null,"household_id"?: string,"id"?: string,"meal_plan_item_id"?: string | null,"recipe_id"?: string,"updated_at"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "recipe_cook_household_id_fkey"
+      columns: ["household_id"]
+isOneToOne: false
+      referencedRelation: "household"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "recipe_cook_household_id_meal_plan_item_id_fkey"
+      columns: ["household_id","meal_plan_item_id"]
+isOneToOne: false
+      referencedRelation: "meal_plan_item"
+      referencedColumns: ["household_id","id"]
+    },{
+      foreignKeyName: "recipe_cook_household_id_recipe_id_fkey"
+      columns: ["household_id","recipe_id"]
+isOneToOne: false
+      referencedRelation: "recipe"
+      referencedColumns: ["household_id","id"]
+    }
+                  ]
+                },"recipe_genre": {
+                  Row: {
+                    "created_at": string,"household_id": string,"id": string,"name": string,"updated_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"household_id": string,"id"?: string,"name": string,"updated_at"?: string
+                  }
+                  Update: {
+                    "created_at"?: string,"household_id"?: string,"id"?: string,"name"?: string,"updated_at"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "recipe_genre_household_id_fkey"
+      columns: ["household_id"]
+isOneToOne: false
+      referencedRelation: "household"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"recipe_ingredient": {
+                  Row: {
+                    "amount": string,"created_at": string,"household_id": string,"id": string,"name": string,"recipe_id": string,"sort_order": number,"unit": string,"updated_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "amount"?: string,"created_at"?: string,"household_id": string,"id"?: string,"name": string,"recipe_id": string,"sort_order": number,"unit"?: string,"updated_at"?: string
+                  }
+                  Update: {
+                    "amount"?: string,"created_at"?: string,"household_id"?: string,"id"?: string,"name"?: string,"recipe_id"?: string,"sort_order"?: number,"unit"?: string,"updated_at"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "recipe_ingredient_household_id_fkey"
+      columns: ["household_id"]
+isOneToOne: false
+      referencedRelation: "household"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "recipe_ingredient_household_id_recipe_id_fkey"
+      columns: ["household_id","recipe_id"]
+isOneToOne: false
+      referencedRelation: "recipe"
+      referencedColumns: ["household_id","id"]
+    }
+                  ]
+                },"recipe_note": {
+                  Row: {
+                    "body": string,"created_at": string,"deleted_at": string | null,"household_id": string,"id": string,"noted_on": string,"recipe_id": string,"updated_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "body": string,"created_at"?: string,"deleted_at"?: string | null,"household_id": string,"id"?: string,"noted_on"?: string,"recipe_id": string,"updated_at"?: string
+                  }
+                  Update: {
+                    "body"?: string,"created_at"?: string,"deleted_at"?: string | null,"household_id"?: string,"id"?: string,"noted_on"?: string,"recipe_id"?: string,"updated_at"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "recipe_note_household_id_fkey"
+      columns: ["household_id"]
+isOneToOne: false
+      referencedRelation: "household"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "recipe_note_household_id_recipe_id_fkey"
+      columns: ["household_id","recipe_id"]
+isOneToOne: false
+      referencedRelation: "recipe"
+      referencedColumns: ["household_id","id"]
+    }
+                  ]
+                },"recipe_tag": {
+                  Row: {
+                    "created_at": string,"household_id": string,"id": string,"is_protected": boolean,"name": string,"updated_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"household_id": string,"id"?: string,"is_protected"?: boolean,"name": string,"updated_at"?: string
+                  }
+                  Update: {
+                    "created_at"?: string,"household_id"?: string,"id"?: string,"is_protected"?: boolean,"name"?: string,"updated_at"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "recipe_tag_household_id_fkey"
+      columns: ["household_id"]
+isOneToOne: false
+      referencedRelation: "household"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"recipe_tag_link": {
+                  Row: {
+                    "household_id": string,"recipe_id": string,"tag_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "household_id": string,"recipe_id": string,"tag_id": string
+                  }
+                  Update: {
+                    "household_id"?: string,"recipe_id"?: string,"tag_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "recipe_tag_link_household_id_fkey"
+      columns: ["household_id"]
+isOneToOne: false
+      referencedRelation: "household"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "recipe_tag_link_household_id_recipe_id_fkey"
+      columns: ["household_id","recipe_id"]
+isOneToOne: false
+      referencedRelation: "recipe"
+      referencedColumns: ["household_id","id"]
+    },{
+      foreignKeyName: "recipe_tag_link_household_id_tag_id_fkey"
+      columns: ["household_id","tag_id"]
+isOneToOne: false
+      referencedRelation: "recipe_tag"
+      referencedColumns: ["household_id","id"]
     }
                   ]
                 },"shopping_list": {
@@ -253,7 +487,12 @@ isOneToOne: false
             [_ in never]: never
           }
           Functions: {
-            [_ in never]: never
+            "save_recipe":
+{ Args: { "p_household_id": string,"p_id": string,"p_ingredients": Json,"p_recipe": Json,"p_tag_ids": (string)[] }; Returns: undefined
+                           },
+"set_meal_plan":
+{ Args: { "p_household_id": string,"p_keep": boolean,"p_recipe_ids": (string)[] }; Returns: undefined
+                           }
           }
           Enums: {
             [_ in never]: never
