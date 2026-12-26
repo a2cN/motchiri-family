@@ -1,7 +1,7 @@
 "use client";
 
 import { useSearchParams } from "next/navigation";
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { EmptyState, Field, NativeSelect, notify } from "@/components/stock/bits";
 import { Group, GroupSection } from "@/components/stock/card";
 import { PlusIcon } from "@/components/stock/icons";
@@ -11,9 +11,8 @@ import { Textarea } from "@/components/ui/textarea";
 import { Toggle } from "@/components/ui/toggle";
 import { addMaster, deleteMaster, renameMaster, saveRecipe, type MasterKind } from "@/lib/supabase/recipes";
 import { IMPORT_PROMPT, parseImport, type Imported } from "@/modules/recipes/import";
-import { formatAmount } from "@/modules/recipes/logic";
 import { EMPTY_INPUT, type Master, type Recipe, type RecipeData, type RecipeInput } from "@/modules/recipes/types";
-import { RecipeFrame, detailHref, editHref, useGo } from "./parts";
+import { RecipeFrame, detailHref, editHref, importHref, useGo } from "./parts";
 import { useRecipes } from "./provider";
 
 // ---- 編集(RC-F01) ----
@@ -21,16 +20,85 @@ export function RecipeEditView() {
   const id = useSearchParams().get("id");
   const { data, draft } = useRecipes();
   const recipe = id ? data.recipes.find((r) => r.id === id) : undefined;
+  const imported = draft?.recipeId === id ? draft : null;
   return (
-    <RecipeFrame backHref={recipe ? detailHref(recipe.id) : "/recipes/"} active="list" surface="grouped" title={recipe ? "レシピの編集" : "レシピの登録"}>
-      {() => (id && !recipe ? <EmptyState pic="📖" title="このレシピはありません" /> : <EditForm key={id ?? "new"} id={id} initial={draft ?? recipe ?? EMPTY_INPUT} />)}
+    <RecipeFrame
+      backHref={imported ? importHref(id) : recipe ? detailHref(recipe.id) : "/recipes/"} active="list" surface="grouped"
+      title={recipe ? "レシピの編集" : "レシピの登録"}
+      lead={imported ? "取り込んだ内容です。まだ保存していません。空いている所や違う所を直して、保存してください。" : undefined}
+    >
+      {() => (id && !recipe ? <EmptyState pic="📖" title="このレシピはありません" /> : <EditForm key={id ?? "new"} id={id} initial={imported?.input ?? recipe ?? EMPTY_INPUT} missing={imported?.missing ?? []} />)}
     </RecipeFrame>
+  );
+}
+
+// 手順。やることリストのように、1行に1つ書いて増やす。改行で次の行、空の行で消すキーを押すと前の行へ戻る
+type StepRow = { key: number; text: string };
+const toLines = (s: string) => s.split(/\r?\n/).map((x) => x.trim()).filter(Boolean);
+function StepInput({ value, onText, ...props }: { value: string; onText: (s: string) => void } & Omit<React.ComponentProps<typeof Textarea>, "value" | "onChange">) {
+  const ref = useRef<HTMLTextAreaElement>(null);
+  // 長い手順は折り返して、欄の高さを文に合わせる
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const fit = () => {
+      el.style.height = "auto";
+      el.style.height = `${el.scrollHeight}px`;
+    };
+    fit();
+    window.addEventListener("resize", fit);
+    return () => window.removeEventListener("resize", fit);
+  }, [value]);
+  return <Textarea ref={ref} rows={1} value={value} onChange={(e) => onText(e.target.value)} {...props} />;
+}
+
+function StepsEditor({ rows, setRows }: { rows: StepRow[]; setRows: (rows: StepRow[]) => void }) {
+  const [focusKey, setFocusKey] = useState<number | null>(null);
+  /** n 行目を texts に置き換え、最後の行に入力を移す */
+  const replace = (n: number, texts: string[]) => {
+    const from = Math.max(-1, ...rows.map((r) => r.key)) + 1;
+    const added = texts.map((text, i) => ({ key: i === 0 && rows[n] ? rows[n].key : from + i, text }));
+    setRows([...rows.slice(0, n), ...added, ...rows.slice(n + 1)]);
+    setFocusKey(added.at(-1)!.key);
+  };
+  const remove = (n: number) => setRows(rows.filter((_, i) => i !== n));
+  return (
+    <Group>
+      {rows.map((r, n) => (
+        <div key={r.key} className="flex items-start gap-1.5 py-1.5 pr-1.5">
+          <span aria-hidden="true" className="flex h-11 w-6 shrink-0 items-center text-muted-foreground tabular-nums">{n + 1}</span>
+          <StepInput
+            id={`recipe-step-${r.key}`} aria-label={`手順${n + 1}`} className="min-h-11 min-w-0 flex-1 overflow-hidden rounded-field bg-muted px-3 py-2" maxLength={2000} enterKeyHint="next"
+            autoFocus={r.key === focusKey} value={r.text}
+            // 何行かの文を貼ったら、行ごとに分ける
+            onText={(v) => (/\n/.test(v) ? replace(n, toLines(v).length > 0 ? toLines(v) : [""]) : setRows(rows.map((x) => (x.key === r.key ? { ...x, text: v } : x))))}
+            onKeyDown={(e) => {
+              if (e.nativeEvent.isComposing || e.keyCode === 229) return; // 変換の確定の Enter(Safari は 229 で届く)
+              const at = e.currentTarget.selectionStart;
+              if (e.key === "Enter") {
+                e.preventDefault();
+                if (r.text.trim() !== "") replace(n, [r.text.slice(0, at), r.text.slice(e.currentTarget.selectionEnd)]);
+              } else if (e.key === "Backspace" && r.text === "" && n > 0) {
+                e.preventDefault();
+                document.getElementById(`recipe-step-${rows[n - 1].key}`)?.focus();
+                remove(n);
+              }
+            }}
+          />
+          <Button type="button" variant="danger" size="text" aria-label={`手順${n + 1}を消す`} onClick={() => remove(n)}>消す</Button>
+        </div>
+      ))}
+      <Button type="button" variant="ghost" size="text" onClick={() => replace(rows.length, [""])}>
+        <PlusIcon />
+        手順を足す
+      </Button>
+    </Group>
   );
 }
 
 type IngredientRow = { key: number; name: string; amount: string; unit: string };
 const digits = (s: string) => s.normalize("NFKC").trim();
-function EditForm({ id, initial }: { id: string | null; initial: RecipeInput }) {
+function EditForm({ id, initial, missing }: { id: string | null; initial: RecipeInput; missing: string[] }) {
   const { data, act, householdId, setDraft } = useRecipes();
   const go = useGo();
   const [newId] = useState(() => id ?? crypto.randomUUID()); // 保存をやり直しても、2つできない
@@ -40,7 +108,7 @@ function EditForm({ id, initial }: { id: string | null; initial: RecipeInput }) 
   const [active, setActive] = useState(initial.activeMinutes?.toString() ?? "");
   const [total, setTotal] = useState(initial.totalMinutes?.toString() ?? "");
   const [url, setUrl] = useState(initial.url);
-  const [steps, setSteps] = useState(initial.steps);
+  const [steps, setSteps] = useState<StepRow[]>(() => toLines(initial.steps).map((text, key) => ({ key, text })));
   const [tagIds, setTagIds] = useState(initial.tagIds);
   const [rows, setRows] = useState<IngredientRow[]>(() => initial.ingredients.map((i, key) => ({ key, ...i })));
   const [errors, setErrors] = useState<Partial<Record<"name" | "active" | "total" | "url", string>>>({});
@@ -59,7 +127,7 @@ function EditForm({ id, initial }: { id: string | null; initial: RecipeInput }) 
     const first = Object.keys(next)[0];
     if (first) return document.getElementById(`recipe-${first}`)?.focus(); // 通知は「保存する」に重なるので出さない
     const input: RecipeInput = {
-      name: name.trim(), genreId: genreId || null, categoryId: categoryId || null, activeMinutes: minutes(active), totalMinutes: minutes(total), url: url.trim(), steps: steps.trim(), tagIds,
+      name: name.trim(), genreId: genreId || null, categoryId: categoryId || null, activeMinutes: minutes(active), totalMinutes: minutes(total), url: url.trim(), steps: steps.map((x) => x.text.trim()).filter(Boolean).join("\n"), tagIds,
       ingredients: rows.map((r) => ({ name: r.name.trim(), amount: r.amount.trim(), unit: r.unit.trim() })).filter((r) => r.name !== ""),
     };
     if (await act({ key: "save", run: () => saveRecipe(householdId, newId, input) })) {
@@ -90,6 +158,7 @@ function EditForm({ id, initial }: { id: string | null; initial: RecipeInput }) 
         {text("total", "出来上がり(分)", total, setTotal, { inputMode: "numeric" })}
         {text("url", "リンク", url, setUrl, { inputMode: "url", maxLength: 2000 })}
       </Group>
+      {missing.length > 0 && <p role="status" className="mx-4 mt-1.5 type-note text-warn-foreground">「{missing.join("」「")}」は登録に無いので、付けていません。近いものがあれば選んでください。</p>}
       <GroupSection title="タグ(押して付け外し)" note="新しいタグは、レシピの ⋯ の「タグを整理する」で作れます。">
         <Group>
           <div className="flex flex-wrap gap-x-2 py-1 pr-3.5">
@@ -115,10 +184,8 @@ function EditForm({ id, initial }: { id: string | null; initial: RecipeInput }) 
           </Button>
         </Group>
       </GroupSection>
-      <GroupSection title="手順(1行に1つ)">
-        <Group>
-          <Textarea aria-label="手順" className="min-h-40 py-3 pr-3.5" maxLength={20_000} value={steps} onChange={(e) => setSteps(e.target.value)} />
-        </Group>
+      <GroupSection title="手順">
+        <StepsEditor rows={steps} setRows={setSteps} />
       </GroupSection>
       <Button type="button" className="mt-5 w-full" onClick={() => void save()}>保存する</Button>
     </div>
@@ -134,7 +201,7 @@ function resolve(x: Imported, data: RecipeData, base: Recipe | undefined): { inp
   const tags = x.tags.map((t) => [t, find(data.tags, t)] as const);
   return {
     input: {
-      name: x.name, genreId: genreId ?? base?.genreId ?? null, categoryId: categoryId ?? base?.categoryId ?? null,
+      name: x.name || base?.name || "", genreId: genreId ?? base?.genreId ?? null, categoryId: categoryId ?? base?.categoryId ?? null,
       activeMinutes: x.activeMinutes ?? base?.activeMinutes ?? null, totalMinutes: x.totalMinutes ?? base?.totalMinutes ?? null,
       url: x.url || base?.url || "", steps: x.steps, ingredients: x.ingredients,
       tagIds: [...new Set([...(base?.tagIds ?? []), ...tags.flatMap(([, id]) => id ?? [])])],
@@ -145,13 +212,11 @@ function resolve(x: Imported, data: RecipeData, base: Recipe | undefined): { inp
 
 export function RecipeImportView() {
   const id = useSearchParams().get("id");
-  const { data, act, householdId, setDraft } = useRecipes();
+  const { data, draft, setDraft } = useRecipes();
   const go = useGo();
   const base = id ? data.recipes.find((r) => r.id === id) : undefined;
-  const [newId] = useState(() => id ?? crypto.randomUUID());
-  const [source, setSource] = useState("");
+  const [source, setSource] = useState(draft?.recipeId === id ? draft.source : ""); // 編集から戻ったときは、貼った文を残す
   const [failed, setFailed] = useState(false);
-  const [parsed, setParsed] = useState<Imported | null>(null);
 
   const copy = async () => {
     try {
@@ -161,60 +226,13 @@ export function RecipeImportView() {
       notify("コピーできませんでした");
     }
   };
-  const check = () => {
+  const read = () => {
     const r = parseImport(source);
     setFailed(!r);
-    setParsed(r);
-    if (r) window.scrollTo(0, 0);
+    if (!r) return;
+    setDraft({ recipeId: base?.id ?? null, ...resolve(r, data, base), source });
+    go(base ? editHref(base.id) : "/recipes/edit/");
   };
-
-  if (parsed) {
-    const { input, missing } = resolve(parsed, data, base);
-    const nameOf = (list: Master[], x: string | null) => list.find((m) => m.id === x)?.name ?? "なし";
-    const min = (n: number | null) => (n === null ? "—" : `${n}分`);
-    const save = async () => {
-      if (await act({ key: "save", run: () => saveRecipe(householdId, newId, input) })) go(detailHref(newId));
-    };
-    const fix = () => {
-      setDraft(input);
-      go(base ? editHref(base.id) : "/recipes/edit/");
-    };
-    const row = (label: string, value: string) => (
-      <div className="flex min-h-11.5 items-center justify-between gap-4 py-2 pr-3.5">
-        <span className="shrink-0">{label}</span>
-        <span className="min-w-0 text-right break-words text-muted-foreground">{value}</span>
-      </div>
-    );
-    return (
-      <RecipeFrame backHref="/recipes/" active="list" surface="grouped" title="内容を確かめる" lead="まだ保存していません。違う所は「直す」で編集できます。">
-        {() => (
-          <div className="mt-3">
-            <Group>
-              {row("名前", input.name)}
-              {row("ジャンル", nameOf(data.genres, input.genreId))}
-              {row("カテゴリ", nameOf(data.categories, input.categoryId))}
-              {row("タグ", data.tags.filter((t) => input.tagIds.includes(t.id)).map((t) => t.name).join("、") || "なし")}
-              {row("時間", `作業${min(input.activeMinutes)}・出来上がり${min(input.totalMinutes)}`)}
-            </Group>
-            {missing.length > 0 && <p role="status" className="mx-4 mt-1.5 type-note text-warn-foreground">「{missing.join("」「")}」は登録に無いので、付けていません。</p>}
-            <GroupSection title={`材料 ${input.ingredients.length}件`}>
-              <Group>{input.ingredients.map((i, n) => <div key={n}>{row(i.name, formatAmount(i.amount, i.unit))}</div>)}</Group>
-            </GroupSection>
-            <GroupSection title="手順">
-              <Group>
-                <ol className="list-decimal py-2 pr-3.5 pl-5">{input.steps.split("\n").filter(Boolean).map((s, n) => <li key={n} className="py-1 break-words">{s}</li>)}</ol>
-              </Group>
-            </GroupSection>
-            <div className="mt-5 grid gap-3">
-              <Button type="button" onClick={() => void save()}>この内容で登録する</Button>
-              <Button type="button" variant="secondary" className="bg-card" onClick={fix}>直す</Button>
-              <Button type="button" variant="ghost" onClick={() => setParsed(null)}>貼り直す</Button>
-            </div>
-          </div>
-        )}
-      </RecipeFrame>
-    );
-  }
   return (
     <RecipeFrame backHref={base ? detailHref(base.id) : "/recipes/"} active="list" surface="grouped" title="取り込む">
       {() => (
@@ -226,7 +244,7 @@ export function RecipeImportView() {
             <Textarea id="import-source" className="min-h-56 py-3 pr-3.5" value={source} placeholder="ここに貼り付け" aria-invalid={failed || undefined} aria-describedby={failed ? "import-err" : undefined} onChange={(e) => { setSource(e.target.value); setFailed(false); }} />
           </Group>
           {failed && <p id="import-err" role="alert" className="mx-4 mt-2 text-sm text-destructive">読み取れませんでした。AI の返事の {"{"} から {"}"} までを貼ってください。貼った文は残しています。</p>}
-          <Button type="button" className="mt-4 w-full" disabled={source.trim() === ""} onClick={check}>内容を確かめる</Button>
+          <Button type="button" className="mt-4 w-full" disabled={source.trim() === ""} onClick={read}>読み取って編集へ</Button>
         </div>
       )}
     </RecipeFrame>

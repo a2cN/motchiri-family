@@ -182,7 +182,7 @@ export function StockMenu({ from }: { from: StockOrigin }) {
 /** 「‹」の行き先の名前 */
 function backLabel(href: string): string {
   const path = href.split("?")[0];
-  return { "/": "トップ", "/stock/": "食材", "/stock/supply/": "日用品", "/stock/shopping-list/": "買い物", "/stock/items/": "品物", "/recipes/": "レシピ", "/recipes/plan/": "献立", "/recipes/detail/": "レシピ" }[path] ?? "もどる";
+  return { "/": "トップ", "/stock/": "食材", "/stock/supply/": "日用品", "/stock/shopping-list/": "買い物", "/stock/items/": "品物", "/recipes/": "レシピ", "/recipes/plan/": "献立", "/recipes/detail/": "レシピ", "/recipes/import/": "取り込む" }[path] ?? "もどる";
 }
 
 export function Frame({

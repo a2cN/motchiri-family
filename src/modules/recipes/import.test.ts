@@ -13,7 +13,10 @@ describe("取り込み(RC-F02・F08)", () => {
       ingredients: [{ name: "大根", amount: "1/4", unit: "本" }, { name: "味噌", amount: "", unit: "" }], steps: "切る\n煮る",
     });
   });
-  it("名前が無い・JSON でないものは読まない", () => {
+  it("名前が空でも、材料か手順があれば読む(編集画面で足す)", () => {
+    expect(parseImport('{"ingredients":[{"name":"卵"}]}')).toMatchObject({ name: "", ingredients: [{ name: "卵", amount: "", unit: "" }] });
+  });
+  it("中身が何も無い・JSON でないものは読まない", () => {
     expect(parseImport("豚汁のレシピです")).toBeNull();
     expect(parseImport('{"ingredients": []}')).toBeNull();
     expect(parseImport("{ こわれた")).toBeNull();

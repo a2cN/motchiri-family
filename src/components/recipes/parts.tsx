@@ -61,6 +61,7 @@ export function RecipeFrame({ children, ...frame }: Omit<React.ComponentProps<ty
 
 export const detailHref = (id: string) => `/recipes/detail/?id=${id}`;
 export const editHref = (id: string) => `/recipes/edit/?id=${id}`;
+export const importHref = (id: string | null) => (id ? `/recipes/import/?id=${id}` : "/recipes/import/");
 export const shortDate = (iso: string) => `${Number(iso.slice(5, 7))}/${Number(iso.slice(8, 10))}`;
 export const lastText = (s: CookStat | undefined) => (s ? `前回 ${shortDate(s.last)}` : "まだ作っていない");
 

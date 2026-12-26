@@ -37,11 +37,10 @@ export function parseImport(source: string): Imported | null {
   } catch {
     return null;
   }
-  const name = text(raw?.name, 100);
-  if (!name) return null;
+  if (typeof raw !== "object" || raw === null) return null;
   const url = text(raw.url, 2000);
-  return {
-    name,
+  const result = {
+    name: text(raw.name, 100),
     genre: text(raw.genre, 40),
     category: text(raw.category, 40),
     tags: list(raw.tags).map((t) => text(t, 40)).filter(Boolean),
@@ -54,4 +53,6 @@ export function parseImport(source: string): Imported | null {
       .filter((x) => x.name),
     steps: (Array.isArray(raw.steps) ? raw.steps.map((s) => text(s, 2000)).filter(Boolean).join("\n") : text(raw.steps, 20_000)).slice(0, 20_000),
   };
+  // 名前が無くても、材料か手順が読めれば編集画面で足してもらう
+  return result.name || result.ingredients.length > 0 || result.steps ? result : null;
 }

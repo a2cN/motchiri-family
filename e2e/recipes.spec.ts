@@ -59,6 +59,7 @@ async function open(page: Page, info: TestInfo, path = "recipes/", who: 1 | 2 = 
 const heading = (page: Page, name: string) => expect(page.getByRole("heading", { level: 1, name, exact: true })).toBeVisible();
 const count = (h: string, name: string) =>
   Number(sql(`select count(*) as n from public.recipe_cook c join public.recipe r on r.id = c.recipe_id where r.household_id = '${h}' and r.name = ${q(name)} and c.deleted_at is null`)[0].n);
+const id = (h: string, name: string) => sql(`select id from public.recipe where household_id = '${h}' and name = ${q(name)}`)[0].id;
 const planNames = (h: string) =>
   sql(`select r.name from public.meal_plan_item p join public.recipe r on r.id = p.recipe_id where p.household_id = '${h}' order by p.sort_order`).map((r) => r.name);
 
@@ -106,19 +107,80 @@ test("手で登録し、直し、消して戻す(RC-F01)", async ({ page }, info
   await expect(page.getByRole("link", { name: /親子丼/ })).toBeVisible();
 });
 
-test("取り込む: 読めない文は残し、読めたら確かめてから登録(RC-F02・F08、OD-recipes-16)", async ({ page }, info) => {
+test("取り込む: 読めない文は残し、読めたら編集画面で直してから保存(RC-F02・F08、OD-recipes-16)", async ({ page }, info) => {
   await open(page, info, "recipes/import/");
-  await page.getByLabel(/返ってきた結果/).fill("レシピです");
-  await page.getByRole("button", { name: "内容を確かめる" }).click();
+  const pasted = page.getByLabel(/返ってきた結果/);
+  const read = page.getByRole("button", { name: "読み取って編集へ" });
+  await pasted.fill("レシピです");
+  await read.click();
   await expect(page.getByText(/読み取れませんでした/)).toBeVisible();
-  await expect(page.getByLabel(/返ってきた結果/)).toHaveValue("レシピです");
-  await page.getByLabel(/返ってきた結果/).fill('結果: {"name":"麻婆豆腐","genre":"中華","category":"炒め物","active_minutes":15,"ingredients":[{"name":"豆腐","amount":"1","unit":"丁"}],"steps":["切る","煮る"]}');
-  await page.getByRole("button", { name: "内容を確かめる" }).click();
-  await heading(page, "内容を確かめる");
-  await expect(page.getByText("「炒め物」は登録に無いので、付けていません。")).toBeVisible();
-  await page.getByRole("button", { name: "この内容で登録する" }).click();
+  await expect(pasted).toHaveValue("レシピです");
+  const json = '結果: {"name":"","genre":"中華","category":"炒め物","active_minutes":15,"ingredients":[{"name":"豆腐","amount":"1","unit":"丁"}],"steps":["切る","煮る"]}';
+  await pasted.fill(json);
+  await read.click();
+  await heading(page, "レシピの登録");
+  await expect(page.getByText(/まだ保存していません/)).toBeVisible();
+  await expect(page.getByText(/「炒め物」は登録に無いので、付けていません/)).toBeVisible();
+  await expect(page.getByLabel("ジャンル").locator("option:checked")).toHaveText("中華");
+  await expect(page.getByLabel("手順2", { exact: true })).toHaveValue("煮る");
+  // 戻っても、貼った文は残る
+  await page.getByRole("link", { name: "取り込む" }).click();
+  await expect(pasted).toHaveValue(json);
+  await read.click();
+  // 空いていた名前と、付かなかったカテゴリを自分で入れる
+  await page.getByRole("button", { name: "保存する" }).click();
+  await expect(page.getByText("名前を入れてください")).toBeVisible();
+  await page.getByLabel("名前", { exact: true }).fill("麻婆豆腐");
+  await page.getByLabel("カテゴリ").selectOption({ label: "主菜" });
+  await page.getByRole("button", { name: "保存する" }).click();
   await heading(page, "麻婆豆腐");
+  await expect(page.getByText("主菜", { exact: true })).toBeVisible();
   await expect(page.getByText("1丁")).toBeVisible();
+});
+
+test("もうあるレシピに取り込む: 同じレシピの編集画面に入り、増えない(RC-F02)", async ({ page }, info) => {
+  const h = stockHousehold(info, SUITE);
+  await open(page, info, `recipes/import/?id=${id(h, "キーマカレー")}`);
+  await page.getByLabel(/返ってきた結果/).fill('{"name":"キーマカレー","ingredients":[{"name":"ひき肉","amount":"300","unit":"g"}],"steps":["炒める"]}');
+  await page.getByRole("button", { name: "読み取って編集へ" }).click();
+  await heading(page, "レシピの編集");
+  await expect(page.getByLabel("リンク")).toHaveValue("https://example.com/keema");
+  await page.getByRole("button", { name: "保存する" }).click();
+  await heading(page, "キーマカレー");
+  await expect(page.getByText("ひき肉")).toBeVisible();
+  expect(Number(sql(`select count(*) as n from public.recipe where household_id = '${h}'`)[0].n)).toBe(RECIPES.length);
+});
+
+test("手順: 1行ずつ足す。Enter で次の行、途中で分ける、空の行は消える、貼ると行ごとに分かれる(RC-F01)", async ({ page }, info) => {
+  const h = stockHousehold(info, SUITE);
+  await open(page, info, `recipes/edit/?id=${id(h, "ほうれん草のおひたし")}`);
+  const step = (n: number) => page.getByLabel(`手順${n}`, { exact: true });
+  await expect(step(1)).toHaveValue("ゆでる。");
+  await page.getByRole("button", { name: "手順を足す" }).click();
+  await expect(step(2)).toBeFocused();
+  await page.keyboard.type("絞る");
+  await page.keyboard.press("Enter");
+  await expect(step(3)).toBeFocused();
+  await page.keyboard.press("Enter"); // 空の行では増えない
+  await expect(step(4)).toHaveCount(0);
+  await page.keyboard.press("Backspace");
+  await expect(step(3)).toHaveCount(0);
+  await expect(step(2)).toBeFocused();
+  await expect(step(2)).toHaveValue("絞る");
+  await page.getByRole("button", { name: "手順を足す" }).click();
+  await step(3).fill("切る\n\nあえる");
+  await expect(step(3)).toHaveValue("切る");
+  await expect(step(4)).toHaveValue("あえる");
+  // 1行目の後ろで Enter → 間に入る
+  await step(1).focus();
+  await page.keyboard.press("End");
+  await page.keyboard.press("Enter");
+  await expect(step(2)).toBeFocused();
+  await page.keyboard.type("冷ます");
+  await page.getByRole("button", { name: "手順4を消す" }).click();
+  await page.getByRole("button", { name: "保存する" }).click();
+  await heading(page, "ほうれん草のおひたし");
+  expect(sql(`select steps from public.recipe where household_id = '${h}' and name = 'ほうれん草のおひたし'`)[0].steps).toBe("ゆでる。\n冷ます\n絞る\nあえる");
 });
 
 test("振り返りを足す・直す・消す(RC-F06)", async ({ page }, info) => {
@@ -257,7 +319,6 @@ test("電波が無いとき: 見られるが、変えられない(OD-recipes-14)
 });
 
 // ---- 画面の撮影と検査(PT-06、UI-03・05、R3-19) ----
-const id = (h: string, name: string) => sql(`select id from public.recipe where household_id = '${h}' and name = ${q(name)}`)[0].id;
 const SHOTS: { name: string; path: (h: string) => string; ready: (p: Page) => Promise<unknown>; empty?: boolean }[] = [
   { name: "list", path: () => "recipes/", ready: (p) => expect(p.getByRole("list", { name: "レシピの一覧" })).toBeVisible() },
   { name: "empty", path: () => "recipes/", empty: true, ready: (p) => expect(p.getByText("レシピはまだありません")).toBeVisible() },
@@ -266,6 +327,11 @@ const SHOTS: { name: string; path: (h: string) => string; ready: (p: Page) => Pr
   { name: "detail-link", path: (h) => `recipes/detail/?id=${id(h, "キーマカレー")}`, ready: (p) => heading(p, "キーマカレー") },
   { name: "edit", path: (h) => `recipes/edit/?id=${id(h, "豚汁")}`, ready: (p) => expect(p.getByLabel("材料1の品名")).toBeVisible() },
   { name: "import", path: () => "recipes/import/", ready: (p) => expect(p.getByRole("button", { name: "指示文をコピー" })).toBeVisible() },
+  { name: "imported", path: () => "recipes/import/", ready: async (p) => {
+    await p.getByLabel(/返ってきた結果/).fill('{"name":"麻婆豆腐","genre":"中華","category":"炒め物","active_minutes":15,"ingredients":[{"name":"豆腐","amount":"1","unit":"丁"}],"steps":["豆腐を2cmの角に切り、塩を入れた湯で2分ゆでてから、ざるに上げて水を切っておく。","煮る"]}');
+    await p.getByRole("button", { name: "読み取って編集へ" }).click();
+    await expect(p.getByLabel("手順2", { exact: true })).toBeVisible();
+  } },
   { name: "tags", path: () => "recipes/tags/", ready: (p) => expect(p.getByLabel("新しいタグ")).toBeVisible() },
   { name: "masters", path: () => "recipes/masters/", ready: (p) => expect(p.getByLabel("新しいカテゴリ")).toBeVisible() },
   { name: "plan", path: () => "recipes/plan/", ready: (p) => expect(p.getByRole("list", { name: "献立の品" })).toBeVisible() },

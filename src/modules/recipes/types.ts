@@ -30,3 +30,6 @@ export type RecipeInput = Omit<Recipe, "id">;
 export const EMPTY_INPUT: RecipeInput = {
   name: "", genreId: null, categoryId: null, activeMinutes: null, totalMinutes: null, url: "", steps: "", ingredients: [], tagIds: [],
 };
+
+/** 取り込んだ内容(保存前)。recipeId は、もうあるレシピに取り込むとき。source は貼った文(戻ったときに残す) */
+export type ImportDraft = { recipeId: string | null; input: RecipeInput; missing: string[]; source: string };

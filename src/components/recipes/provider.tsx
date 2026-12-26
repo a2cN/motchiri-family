@@ -6,7 +6,7 @@ import { MSG_OFFLINE, notify } from "@/components/stock/bits";
 import { StockToaster } from "@/components/stock/frame";
 import { subscribeTables } from "@/lib/supabase/realtime";
 import { fetchRecipes, type RecipeFailure, type RecipeResult } from "@/lib/supabase/recipes";
-import type { RecipeData, RecipeInput } from "@/modules/recipes/types";
+import type { RecipeData, ImportDraft } from "@/modules/recipes/types";
 
 // レシピの画面のデータ。全部を1つの値で持ち、書いたあとと相手の変更の知らせで読み直す。電波があるときだけ書ける(OD-recipes-14)。
 type Load = "loading" | "ready" | "error";
@@ -26,8 +26,8 @@ type RecipesValue = {
   reload: () => Promise<void>;
   act: (a: Act) => Promise<boolean>;
   /** 取り込みから編集へ渡す下書き */
-  draft: RecipeInput | null;
-  setDraft: (d: RecipeInput | null) => void;
+  draft: ImportDraft | null;
+  setDraft: (d: ImportDraft | null) => void;
 };
 
 const TABLES = ["recipe_genre", "recipe_category", "recipe_tag", "recipe", "recipe_ingredient", "recipe_tag_link", "recipe_note", "recipe_cook", "meal_plan_item"];
@@ -40,7 +40,7 @@ export function RecipesProvider({ children }: { children: React.ReactNode }) {
   const [data, setData] = useState<RecipeData>(EMPTY);
   const [load, setLoad] = useState<Load>("loading");
   const [offline, setOffline] = useState(false);
-  const [draft, setDraft] = useState<RecipeInput | null>(null);
+  const [draft, setDraft] = useState<ImportDraft | null>(null);
   const seq = useRef(0);
   const running = useRef(new Set<string>());
 
