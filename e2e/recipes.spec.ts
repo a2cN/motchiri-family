@@ -77,6 +77,10 @@ test("トップから入り、絞り込みとレシピの表示(RC-F03・F04・F
   await expect(list.getByRole("link")).toHaveCount(2);
   await list.getByRole("link", { name: /豚汁/ }).click();
   await heading(page, "豚汁");
+  // 戻っても、絞り込みは残る(評価 F15)
+  await page.goBack();
+  await expect(list.getByRole("link")).toHaveCount(2);
+  await list.getByRole("link", { name: /豚汁/ }).click();
   await expect(page.getByText("2回", { exact: true })).toBeVisible();
   await expect(page.getByText("大さじ4")).toBeVisible();
 });
@@ -95,6 +99,7 @@ test("手で登録し、直し、消して戻す(RC-F01)", async ({ page }, info
   await expect(page.getByText("材料と手順はまだありません。")).toBeVisible();
   await page.getByRole("button", { name: "編集" }).click();
   await page.getByRole("button", { name: "材料を足す" }).click();
+  await expect(page.getByLabel("材料1の品名")).toBeFocused();
   await page.getByLabel("材料1の品名").fill("鶏もも肉");
   await page.getByRole("button", { name: "作り置き" }).click();
   await page.getByRole("button", { name: "保存する" }).click();
@@ -132,6 +137,7 @@ test("取り込む: 読めない文は残し、読めたら編集画面で直し
   await expect(page.getByText("名前を入れてください")).toBeVisible();
   await page.getByLabel("名前", { exact: true }).fill("麻婆豆腐");
   await page.getByLabel("カテゴリ").selectOption({ label: "主菜" });
+  await expect(page.getByText(/は登録に無いので/)).toHaveCount(0); // 選んだら知らせから消える(評価 F20)
   await page.getByRole("button", { name: "保存する" }).click();
   await heading(page, "麻婆豆腐");
   await expect(page.getByText("主菜", { exact: true })).toBeVisible();

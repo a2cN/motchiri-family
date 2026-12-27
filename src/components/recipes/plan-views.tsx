@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { EmptyState, NativeSelect, RetryButton, StateCard, Stepper, notify } from "@/components/stock/bits";
+import { EmptyState, LoadingSkeleton, NativeSelect, RetryButton, StateCard, Stepper, notify } from "@/components/stock/bits";
 import { BasketIcon, Pic, PlusIcon } from "@/components/stock/icons";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -133,7 +133,7 @@ function SuggestBody() {
       <p className="type-note text-muted-foreground">30日以内に作ったものは外しています。野菜たっぷりを1品以上入れます。</p>
       {offered < count && (
         <p role="status" className="pt-2 text-sm text-warn-foreground">
-          {offered === 0 ? "条件に合うレシピがありません。" : `条件に合うレシピが${offered}品しかないので、${offered}品だけ出しています。`}献立の「レシピを足す」で、自分で選べます。
+          {offered === 0 ? "条件に合うレシピがありません。" : `条件に合うレシピが${offered}品しかないので、${offered}品だけ出しています。`}献立の「{data.plan.length > 0 ? "レシピを足す" : "自分で選ぶ"}」で、自分で選べます。
         </p>
       )}
       {noVeg && <p role="status" className="pt-2 text-sm text-warn-foreground">野菜たっぷりのレシピが入っていません。</p>}
@@ -209,6 +209,18 @@ type Target = ShopTarget & { firstTab: string | null };
 function ToShopLoader() {
   const [state, setState] = useState<Target | "loading" | "error">("loading");
   const [nonce, setNonce] = useState(0);
+  const { offline } = useRecipes();
+  const failed = state === "error";
+  // 電波が戻ったら、読み直す(評価 F23)
+  useEffect(() => {
+    if (!failed) return;
+    const again = () => {
+      setState("loading");
+      setNonce((n) => n + 1);
+    };
+    window.addEventListener("online", again);
+    return () => window.removeEventListener("online", again);
+  }, [failed]);
   useEffect(() => {
     let live = true;
     void Promise.all([fetchShopTarget(), readActiveTab()]).then(([r, active]) => {
@@ -219,7 +231,9 @@ function ToShopLoader() {
       live = false;
     };
   }, [nonce]);
-  if (state === "loading") return null;
+  if (state === "loading") return <LoadingSkeleton />;
+  // 圏外のときは、上の「電波がありません」の1枚だけにする
+  if (state === "error" && offline) return null;
   if (state === "error")
     return <StateCard title="つながりませんでした" className="mt-4" action={<RetryButton onClick={() => { setState("loading"); setNonce(nonce + 1); }} />}>買い物リストを読み込めませんでした。</StateCard>;
   return <ToShopBody target={state} />;

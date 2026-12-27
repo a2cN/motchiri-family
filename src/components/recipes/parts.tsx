@@ -12,7 +12,7 @@ import { Button } from "@/components/ui/button";
 import { addCook, setCookDeleted } from "@/lib/supabase/recipes";
 import { dishEmoji } from "@/modules/recipes/emoji";
 import type { CookStat } from "@/modules/recipes/logic";
-import type { Recipe, RecipeData } from "@/modules/recipes/types";
+import type { Recipe, RecipeData, RecipeFilter } from "@/modules/recipes/types";
 import { cn } from "cn";
 import { useRecipes } from "./provider";
 
@@ -140,7 +140,6 @@ export function MoreSheet({ title, actions }: { title: string; actions: { label:
 }
 
 // ---- 絞り込み(RC-F03) ----
-export type RecipeFilter = { genre: string | null; category: string | null; tag: string | null };
 export const NO_FILTER: RecipeFilter = { genre: null, category: null, tag: null };
 export const matches = (r: Recipe, f: RecipeFilter) =>
   (!f.genre || r.genreId === f.genre) && (!f.category || r.categoryId === f.category) && (!f.tag || r.tagIds.includes(f.tag));

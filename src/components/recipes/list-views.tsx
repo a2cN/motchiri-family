@@ -13,7 +13,7 @@ import { cookStats, formatAmount } from "@/modules/recipes/logic";
 import type { Recipe } from "@/modules/recipes/types";
 import { todayInJst } from "@/modules/stock/dates";
 import { cn } from "cn";
-import { DishPic, FilterChips, MoreSheet, NO_FILTER, RecipeFrame, Sheet, SheetRow, detailHref, editHref, lastText, matches, shortDate, useCook, useGo } from "./parts";
+import { DishPic, FilterChips, MoreSheet, RecipeFrame, Sheet, SheetRow, detailHref, editHref, lastText, matches, shortDate, useCook, useGo } from "./parts";
 import { NoteSheet, type NoteTarget } from "./note-sheet";
 import { useRecipes } from "./provider";
 
@@ -21,9 +21,11 @@ const linkButton = (variant: "default" | "secondary", className?: string) => cn(
 
 /** レシピの一覧(RC-F03・F04) */
 export function RecipeListView() {
-  const { data, setDraft } = useRecipes();
+  const { data, setDraft, filter: kept, setFilter } = useRecipes();
   const go = useGo();
-  const [filter, setFilter] = useState(NO_FILTER);
+  // 消えたジャンルなどで絞ったままにしない(画面に出ない条件で、一覧が空になる)
+  const still = (list: { id: string }[], id: string | null) => (list.some((x) => x.id === id) ? id : null);
+  const filter = { genre: still(data.genres, kept.genre), category: still(data.categories, kept.category), tag: still(data.tags, kept.tag) };
   const [adding, setAdding] = useState(false);
   const stats = cookStats(data.cooks);
   const shown = data.recipes.filter((r) => matches(r, filter));
