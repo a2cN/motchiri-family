@@ -1,7 +1,7 @@
 /*
  * デザイントークン。色の値を書いてよいのは、このファイルだけ(ADR 0005 決定 1、要件 UI-02)。
  * 値は承認済みの正典 docs の design/ui-refresh(D 案。ADR 0015)。白地に黒い文字、ピンクは「押す所」だけに使う。
- * ダーク用の値は置かない(ADR 0005 決定 2)。
+ * ダーク用の値は下の :root[data-theme="dark"]。色の名前はライトと同じで、値だけを置き換える(ADR 0016)。
  * 文字と背景の組の色は、不透明な16進か var() で書く(scripts/contrast.mjs が読む。30_architecture.md D-02)。
  * 組を足したら src/styles/contrast-pairs.json にも足す。
  */
@@ -26,6 +26,10 @@
   /* 押している間・選んでいる間の面 */
   --accent: var(--muted);
   --accent-foreground: var(--foreground);
+  /* 切り替えで選ばれている側 */
+  --segment: var(--card);
+  /* 下から出る面などの後ろを暗くする幕 */
+  --overlay: rgb(31 26 28 / 35%);
   /* 押せる文字と記号、選ばれているタブ、チェックの塗り */
   --accent-strong: #ad3763;
   --destructive: #b0283c;
@@ -54,6 +58,37 @@
   --weight-heading: 700;
 }
 
+/* ダーク(正典 docs design/dark-mode)。付けるのは src/lib/theme.ts。ここに無い名前は、ライトの値(var の参照は暗い値に付いてくる) */
+:root[data-theme="dark"] {
+  --background: #161314;
+  --grouped: #0f0d0e;
+  --foreground: #f4eff1;
+  --card: #221e20;
+  --popover: #2c272a;
+  --primary: #f4b6c2;
+  --primary-foreground: #4a2833;
+  --secondary: #38242c;
+  --muted: #2d282a;
+  --muted-foreground: #b3aaae;
+  --accent-strong: #f48fb1;
+  --destructive: #ff8e98;
+  --warn-foreground: #e9ad55;
+  --border: #383134;
+  --input: #82787d;
+  --ring: #f48fb1;
+  --inverse: #443d40;
+  --inverse-foreground: #ffffff;
+  --segment: #4c4448;
+  --overlay: rgb(0 0 0 / 60%);
+  --tint-1: #342d25;
+  --tint-2: #382a27;
+  --tint-3: #2a3127;
+  --tint-4: #35301f;
+  --shadow-segment: 0 1px 3px rgb(0 0 0 / 50%);
+  --shadow-lift: 0 4px 18px rgb(0 0 0 / 55%);
+  --shadow-menu: 0 8px 32px rgb(0 0 0 / 65%);
+}
+
 /* Tailwind の既定の色・角の丸み・影を消し、上の変数にだけ対応づける。
    こうすると bg-red-500 や bg-white は存在しないクラスになる(D-12)。 */
 @theme inline {
@@ -77,6 +112,8 @@
   --color-accent: var(--accent);
   --color-accent-foreground: var(--accent-foreground);
   --color-accent-strong: var(--accent-strong);
+  --color-segment: var(--segment);
+  --color-overlay: var(--overlay);
   --color-destructive: var(--destructive);
   --color-warn-foreground: var(--warn-foreground);
   --color-border: var(--border);

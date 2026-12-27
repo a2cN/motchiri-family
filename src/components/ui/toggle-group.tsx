@@ -45,7 +45,7 @@ function ToggleGroupItem({ className, children, ...props }: TogglePrimitive.Prop
       {...props}
     >
       {look === "segments" ? (
-        <span className="flex h-7 flex-1 items-center justify-center rounded-segment px-2.5 group-aria-pressed/item:bg-card group-aria-pressed/item:font-strong group-aria-pressed/item:shadow-segment">
+        <span className="flex h-7 flex-1 items-center justify-center rounded-segment px-2.5 group-aria-pressed/item:bg-segment group-aria-pressed/item:font-strong group-aria-pressed/item:shadow-segment">
           {children}
         </span>
       ) : (

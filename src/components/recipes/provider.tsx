@@ -6,7 +6,7 @@ import { MSG_OFFLINE, notify } from "@/components/stock/bits";
 import { StockToaster } from "@/components/stock/frame";
 import { subscribeTables } from "@/lib/supabase/realtime";
 import { fetchRecipes, type RecipeFailure, type RecipeResult } from "@/lib/supabase/recipes";
-import type { RecipeData, ImportDraft } from "@/modules/recipes/types";
+import type { RecipeData, RecipeFilter, ImportDraft } from "@/modules/recipes/types";
 
 // レシピの画面のデータ。全部を1つの値で持ち、書いたあとと相手の変更の知らせで読み直す。電波があるときだけ書ける(OD-recipes-14)。
 type Load = "loading" | "ready" | "error";
@@ -34,6 +34,9 @@ type RecipesValue = {
   /** 取り込みから編集へ渡す下書き */
   draft: ImportDraft | null;
   setDraft: (d: ImportDraft | null) => void;
+  /** 一覧の絞り込み。レシピを開いて戻っても残す(評価 F15) */
+  filter: RecipeFilter;
+  setFilter: (f: RecipeFilter) => void;
 };
 
 const TABLES = ["recipe_genre", "recipe_category", "recipe_tag", "recipe", "recipe_ingredient", "recipe_tag_link", "recipe_note", "recipe_cook", "meal_plan_item"];
@@ -47,6 +50,7 @@ export function RecipesProvider({ children }: { children: React.ReactNode }) {
   const [load, setLoad] = useState<Load>("loading");
   const [offline, setOffline] = useState(false);
   const [draft, setDraft] = useState<ImportDraft | null>(null);
+  const [filter, setFilter] = useState<RecipeFilter>({ genre: null, category: null, tag: null });
   const seq = useRef(0);
   const running = useRef(new Map<string, Promise<RecipeResult>>());
   const base = useRef(EMPTY); // サーバーにある内容
@@ -118,7 +122,7 @@ export function RecipesProvider({ children }: { children: React.ReactNode }) {
     [reload, show],
   );
 
-  const value = useMemo(() => ({ householdId, data, load, offline, reload, act, draft, setDraft }), [householdId, data, load, offline, reload, act, draft]);
+  const value = useMemo(() => ({ householdId, data, load, offline, reload, act, draft, setDraft, filter, setFilter }), [householdId, data, load, offline, reload, act, draft, filter]);
   return (
     <RecipesContext.Provider value={value}>
       {children}

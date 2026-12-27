@@ -21,6 +21,8 @@ export const IMPORT_PROMPT = `次のレシピを、下の形の JSON だけに�
 export type Imported = {
   name: string; genre: string; category: string; tags: string[]; activeMinutes: number | null; totalMinutes: number | null;
   url: string; ingredients: Ingredient[]; steps: string;
+  /** 返事に値があるのに読めなかった項目(評価 F8) */
+  dropped: string[];
 };
 
 const text = (v: unknown, max: number) => (typeof v === "string" || typeof v === "number" ? String(v).trim().slice(0, max) : "");
@@ -29,6 +31,35 @@ const minutes = (v: unknown) => {
   return typeof n === "number" && Number.isInteger(n) && n >= 0 && n <= 100_000 ? n : null;
 };
 const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
+
+/** 行の先頭の番号や「・」を取る。「1.5倍」「1、2分」のような文の数は残す(評価 F19) */
+export const stripMarker = (line: string) => line.replace(/^\s*(?:[0-9０-９]{1,2}\s*(?:[.．、:：](?![\s]*[0-9０-９])|[)）])|[①-⑳]|[・•●▪‣]|[-*](?=\s))\s*/, "");
+
+/** 読めなかったときの案内。直し方が分かる文にする(評価 F9) */
+export function importProblem(source: string): string {
+  const body = source.slice(source.indexOf("{"));
+  if (!source.includes("{")) return "AI の返事の { から } までを貼ってください。";
+  let depth = 0;
+  let objects = 0;
+  let quoted = false;
+  for (let i = 0; i < body.length; i++) {
+    const c = body[i];
+    if (quoted) {
+      if (c === "\\") i++;
+      else if (c === '"') quoted = false;
+    } else if (c === '"') quoted = true;
+    else if (c === "{" && depth++ === 0) objects++;
+    else if (c === "}") depth--;
+  }
+  if (objects > 1) return "2品以上が入っているようです。1品ずつ貼ってください。";
+  if (depth > 0) return "返事が途中で切れているようです。AI に、最後まで返してもらってください。";
+  try {
+    JSON.parse(body.slice(0, body.lastIndexOf("}") + 1));
+  } catch {
+    return "形がくずれていて読めません。AI に「指示どおりの JSON だけで、もう一度返して」と頼んでください。";
+  }
+  return "料理の名前・材料・手順が見つかりません。指示文と一緒に、レシピの文章も貼ったか確かめてください。";
+}
 
 export function parseImport(source: string): Imported | null {
   let raw: Record<string, unknown>;
@@ -51,8 +82,17 @@ export function parseImport(source: string): Imported | null {
       .map((x) => x as Record<string, unknown>)
       .map((x) => ({ name: text(x?.name, 100), amount: text(x?.amount, 20), unit: text(x?.unit, 20) }))
       .filter((x) => x.name),
-    steps: Array.isArray(raw.steps) ? raw.steps.map((s) => text(s, Infinity)).filter(Boolean).join("\n") : text(raw.steps, Infinity), // 長すぎるときは、保存のときに知らせる
+    steps: (Array.isArray(raw.steps) ? raw.steps.map((s) => text(s, Infinity)) : text(raw.steps, Infinity).split(/\r?\n/)).map(stripMarker).filter(Boolean).join("\n"), // 長すぎるときは、保存のときに知らせる
+    dropped: [] as string[],
   };
+  const given = (v: unknown) => v !== undefined && v !== null && v !== "" && !(Array.isArray(v) && v.length === 0);
+  result.dropped = [
+    given(raw.ingredients) && result.ingredients.length === 0 ? "材料" : "",
+    given(raw.steps) && !result.steps ? "手順" : "",
+    given(raw.active_minutes) && result.activeMinutes === null ? "作業の時間" : "",
+    given(raw.total_minutes) && result.totalMinutes === null ? "出来上がりの時間" : "",
+    url && !result.url ? "リンク" : "",
+  ].filter(Boolean);
   // 名前が無くても、材料か手順が読めれば編集画面で足してもらう
   return result.name || result.ingredients.length > 0 || result.steps ? result : null;
 }

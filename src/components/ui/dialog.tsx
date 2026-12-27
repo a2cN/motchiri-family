@@ -5,7 +5,7 @@ import { Dialog } from "@base-ui/react/dialog"
 import { Button } from "@/components/ui/button"
 
 // 重ねて出す面(正典 docs/design/chores/)。後ろは inverse を薄く重ねる。Esc・後ろを押す・キャンセルで閉じる。
-const BACKDROP = "fixed inset-0 z-50 bg-inverse/35"
+const BACKDROP = "fixed inset-0 z-50 bg-overlay"
 
 /** 下から出る面。iPad では中央。中身は開くたびに作り直される(前の入力を持ち越さない) */
 export function Sheet({ open, onClose, title, action, children }: { open: boolean; onClose: () => void; title: string; action?: React.ReactNode; children: React.ReactNode }) {

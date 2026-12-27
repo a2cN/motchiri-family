@@ -194,6 +194,29 @@ test("二度押しの穴: 「いつもの・減ったものを追加」の2回�
   expect(levels().filter((x) => x.name !== names[0] && x.name !== names[1])).toEqual(before.filter((x) => x.name !== names[0] && x.name !== names[1]));
 });
 
+/**
+ * 名前のカードの守り(350ms)の内に、2回押せた回だけを確かめに使う。混んで2回目が遅れた回は、reset して押し直す。
+ * 画面と同じく、click の timeStamp の間隔で測る。
+ */
+async function tapTwiceWithin(page: Page, gap: number, reset: () => Promise<void>, open: () => Promise<Locator>) {
+  for (let attempt = 1; ; attempt++) {
+    const target = await open();
+    await page.evaluate(() => {
+      const w = window as unknown as { clickTimes?: number[] };
+      if (!w.clickTimes) window.addEventListener("click", (e) => w.clickTimes!.push(e.timeStamp), true);
+      w.clickTimes = [];
+    });
+    await tapTwice(page, target, gap);
+    const ms = await page.evaluate(() => {
+      const t = (window as unknown as { clickTimes: number[] }).clickTimes;
+      return t[1] - t[0];
+    });
+    if (ms < 350) return;
+    expect(attempt, `2回目が遅すぎる(${Math.round(ms)}ms)`).toBeLessThan(5);
+    await reset();
+  }
+}
+
 test("二度押しの穴: 名前のカードの「作る」「変える」「やめる」の2回目で、メモの画面へ移らない", async ({ page }, info) => {
   const h = stockHousehold(info, SUITE);
   seedShopping(h, ["しょうゆ", "卵"]);
@@ -204,19 +227,39 @@ test("二度押しの穴: 名前のカードの「作る」「変える」「や
     await expect(page.locator("h1")).toHaveText("買い物");
     await expect(page.locator('li[data-entry] [aria-checked="true"]')).toHaveCount(0);
   };
-  for (const gap of [0, 150, 300]) {
-    await page.getByRole("button", { name: "リストを足す" }).click();
-    await tapTwice(page, page.getByRole("button", { name: "やめる" }), gap);
+  const reload = async () => {
+    await page.goto("stock/shopping-list/");
+    await expect(rowOf(page, "卵")).toBeVisible();
+  };
+  for (const gap of [0, 150, 250]) {
+    await tapTwiceWithin(page, gap, reload, async () => {
+      await page.getByRole("button", { name: "リストを足す" }).click();
+      return page.getByRole("button", { name: "やめる" });
+    });
     await stays();
   }
-  await page.getByRole("button", { name: "リストを足す" }).click();
-  await page.getByLabel("新しいリストの名前").fill("週末");
-  await tapTwice(page, page.getByRole("button", { name: "作る" }), 150);
+  const dropNewTab = async () => {
+    sql(`delete from public.shopping_tab where household_id = '${h}' and id <> household_id`);
+    await reload();
+  };
+  await tapTwiceWithin(page, 150, dropNewTab, async () => {
+    await page.getByRole("button", { name: "リストを足す" }).click();
+    await page.getByLabel("新しいリストの名前").fill("週末");
+    return page.getByRole("button", { name: "作る" });
+  });
   await stays();
   await expect.poll(() => tabNames(page)).toEqual(["買い物リスト", "週末"]);
-  await chooseMenu(page, "リストの名前を変える");
-  await page.getByLabel("リストの名前", { exact: true }).fill("日曜");
-  await tapTwice(page, page.getByRole("button", { name: "変える" }), 150);
+  const nameBack = async () => {
+    await expect.poll(() => tabNames(page)).toEqual(["買い物リスト", "日曜"]);
+    sql(`update public.shopping_tab set name = '週末' where household_id = '${h}' and name = '日曜'`);
+    await page.reload();
+    await expect.poll(() => tabNames(page)).toEqual(["買い物リスト", "週末"]);
+  };
+  await tapTwiceWithin(page, 150, nameBack, async () => {
+    await chooseMenu(page, "リストの名前を変える");
+    await page.getByLabel("リストの名前", { exact: true }).fill("日曜");
+    return page.getByRole("button", { name: "変える" });
+  });
   await stays();
   await expect.poll(() => tabNames(page)).toEqual(["買い物リスト", "日曜"]);
 });

@@ -12,7 +12,7 @@ import { Button } from "@/components/ui/button";
 import { addCook, setCookDeleted } from "@/lib/supabase/recipes";
 import { dishEmoji } from "@/modules/recipes/emoji";
 import type { CookStat } from "@/modules/recipes/logic";
-import type { Recipe, RecipeData } from "@/modules/recipes/types";
+import type { Recipe, RecipeData, RecipeFilter } from "@/modules/recipes/types";
 import { cn } from "cn";
 import { useRecipes } from "./provider";
 
@@ -82,7 +82,7 @@ export function Sheet({ title, open, onClose, children }: { title: string; open:
   return (
     <Dialog.Root open={open} onOpenChange={(o) => !o && onClose()}>
       <Dialog.Portal>
-        <Dialog.Backdrop className="fixed inset-0 z-40 bg-foreground/30" />
+        <Dialog.Backdrop className="fixed inset-0 z-40 bg-overlay" />
         <Dialog.Popup className="fixed inset-x-0 bottom-0 z-50 mx-auto max-h-[82dvh] w-full max-w-140 overflow-y-auto rounded-t-lg bg-popover px-5 pt-1.5 pb-safe text-popover-foreground shadow-menu outline-none">
           <div className="flex h-11 items-center justify-between">
             <Dialog.Title className="text-base font-strong">{title}</Dialog.Title>
@@ -140,7 +140,6 @@ export function MoreSheet({ title, actions }: { title: string; actions: { label:
 }
 
 // ---- 絞り込み(RC-F03) ----
-export type RecipeFilter = { genre: string | null; category: string | null; tag: string | null };
 export const NO_FILTER: RecipeFilter = { genre: null, category: null, tag: null };
 export const matches = (r: Recipe, f: RecipeFilter) =>
   (!f.genre || r.genreId === f.genre) && (!f.category || r.categoryId === f.category) && (!f.tag || r.tagIds.includes(f.tag));

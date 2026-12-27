@@ -60,7 +60,7 @@ function NoteForm({ recipe, note, askRef, onClose }: NoteTarget & { askRef: Reac
         {note && `・${shortDate(note.notedOn)}`}
       </p>
       <Textarea aria-label="振り返りの文" className="mt-2 min-h-32 rounded-field bg-muted p-3" maxLength={2000} value={body} readOnly={saving} onChange={(e) => setBody(e.target.value)} placeholder="実際はこう作った、こういう味が良かった など" />
-      <SaveButton className="mt-3" saving={saving} error={error} onClick={() => void submit()}>保存する</SaveButton>
+      <SaveButton className="mt-3" saving={saving} error={error} disabled={body.trim() === ""} onClick={() => void submit()}>保存する</SaveButton>
       {note && (
         <Button type="button" variant="danger" className="mt-1 w-full" disabled={saving} onClick={() => void remove()}>
           この振り返りを消す

@@ -1,5 +1,7 @@
 {
   "pairs": [
+    { "fg": "foreground", "bg": "segment", "min": 4.5, "use": "切り替えで選ばれている側の文字" },
+    { "fg": "foreground", "bg": "popover", "min": 4.5, "use": "下から出る面・メニューの文字" },
     { "fg": "foreground", "bg": "muted", "min": 4.5, "use": "±・切り替え・入力欄の文字、状態の知らせ" },
     { "fg": "foreground", "bg": "grouped", "min": 4.5, "use": "入力・設定の画面の題名、iPad 横のサイドバー、メモの欄" },
     { "fg": "muted-foreground", "bg": "muted", "min": 4.5, "use": "入力欄のプレースホルダー、状態の知らせの補足" },
