@@ -1,4 +1,4 @@
--- 20261226130000_recipes.sql の取り消し。画面も、この migration より前の版に戻すこと。
+-- 20261226150000_recipes.sql の取り消し。画面も、この migration より前の版に戻すこと。
 -- 失うもの: レシピ・材料・タグ・ジャンル(レシピ)・カテゴリ・振り返り・作った記録・献立のすべて。倉庫と買い物リスト(材料から入れた行を含む)には触れない。
 drop function if exists public.save_recipe(uuid, uuid, jsonb, jsonb, uuid[]);
 drop function if exists public.set_meal_plan(uuid, uuid[], boolean);

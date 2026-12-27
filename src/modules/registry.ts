@@ -9,5 +9,6 @@ export type PortalModule = {
 
 export const portalModules: readonly PortalModule[] = [
   { id: "stock", name: "もっちり倉庫", pic: "🧺", href: "/stock/" },
+  { id: "chores", name: "やること", pic: "🧹", href: "/chores/" },
   { id: "recipes", name: "レシピ", pic: "📖", href: "/recipes/" },
 ];

@@ -182,11 +182,12 @@ export function StockMenu({ from }: { from: StockOrigin }) {
 /** 「‹」の行き先の名前 */
 function backLabel(href: string): string {
   const path = href.split("?")[0];
-  return { "/": "トップ", "/stock/": "食材", "/stock/supply/": "日用品", "/stock/shopping-list/": "買い物", "/stock/items/": "品物", "/recipes/": "レシピ", "/recipes/plan/": "献立", "/recipes/detail/": "レシピ", "/recipes/import/": "取り込む" }[path] ?? "もどる";
+  return { "/": "トップ", "/stock/": "食材", "/stock/supply/": "日用品", "/stock/shopping-list/": "買い物", "/stock/items/": "品物", "/chores/": "やること", "/chores/notes/": "覚書", "/chores/archive/": "アーカイブ", "/recipes/": "レシピ", "/recipes/plan/": "献立", "/recipes/detail/": "レシピ", "/recipes/import/": "取り込む" }[path] ?? "もどる";
 }
 
 export function Frame({
   backHref = "/",
+  cancel = false,
   level = "sub",
   active = null,
   nav = STOCK_NAV,
@@ -203,6 +204,8 @@ export function Frame({
 }: {
   /** 「‹」の行き先 */
   backHref?: string;
+  /** 「‹ 行き先」の代わりに「キャンセル」を出す(保存せずに戻る追加の画面) */
+  cancel?: boolean;
   /** top = 上の階層の画面(下のタブを出す。スマホと iPad 縦)、sub = サブ画面(タブなし。サイドバーは iPad 横のどちらにも出る) */
   level?: "top" | "sub";
   /** サイドバー・タブで選ばれた見た目にする項目 */
@@ -240,11 +243,11 @@ export function Frame({
         <header className={cn("flex h-11 items-center justify-between md:mt-7", top && "lg:hidden")}>
           <Link
             href={backHref}
-            aria-label={top ? "トップ" : `${backLabel(backHref)}にもどる`}
-            className={cn("press -ml-2 inline-flex h-11 min-w-11 items-center gap-0.5 pr-2.5 text-base text-accent-strong no-underline", top && "justify-center pr-0")}
+            aria-label={top ? "トップ" : cancel ? "キャンセル" : `${backLabel(backHref)}にもどる`}
+            className={cn("press -ml-2 inline-flex h-11 min-w-11 items-center gap-0.5 pr-2.5 text-base text-accent-strong no-underline", top && "justify-center pr-0", cancel && "pl-2")}
           >
-            <BackIcon />
-            {!top && backLabel(backHref)}
+            {!cancel && <BackIcon />}
+            {!top && (cancel ? "キャンセル" : backLabel(backHref))}
           </Link>
           {headerNote && <span className="pr-1 type-note text-muted-foreground">{headerNote}</span>}
         </header>

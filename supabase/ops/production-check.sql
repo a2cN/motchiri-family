@@ -83,9 +83,9 @@ select "check", ok, detail from (
     (select count(*) from anon_rel_grants) = 0 and (select count(*) from anon_fn_exec) = 0,
     'テーブル等 ' || (select count(*) from anon_rel_grants)::text || ' 件 / 関数 ' || (select count(*) from anon_fn_exec)::text || ' 件'
   union all
-  select 5, 'authenticated の権限が一覧のとおり(倉庫のテーブル5つ・買い物リストとメモを含む)',
+  select 5, 'authenticated の権限が一覧のとおり(倉庫のテーブル5つ・買い物リストとメモ・やることと覚書・レシピと献立を含む)',
     coalesce((select string_agg(relname || ':' || privs, ' / ' order by relname) from authed_privs), '')
-      = 'genre:DELETE,INSERT,SELECT,UPDATE / household:SELECT / item:DELETE,INSERT,SELECT,UPDATE / item_stock:DELETE,INSERT,SELECT,UPDATE / location:DELETE,INSERT,SELECT,UPDATE / member:SELECT / shopping_list:INSERT,SELECT,UPDATE / shopping_memo:SELECT,UPDATE / shopping_tab:INSERT,SELECT,UPDATE / unit:DELETE,INSERT,SELECT,UPDATE',
+      = 'chore:DELETE,INSERT,SELECT,UPDATE / chore_log:DELETE,INSERT,SELECT,UPDATE / genre:DELETE,INSERT,SELECT,UPDATE / household:SELECT / item:DELETE,INSERT,SELECT,UPDATE / item_stock:DELETE,INSERT,SELECT,UPDATE / location:DELETE,INSERT,SELECT,UPDATE / meal_plan_item:DELETE,INSERT,SELECT,UPDATE / member:SELECT / note:DELETE,INSERT,SELECT,UPDATE / recipe:INSERT,SELECT,UPDATE / recipe_category:DELETE,INSERT,SELECT,UPDATE / recipe_cook:INSERT,SELECT,UPDATE / recipe_genre:DELETE,INSERT,SELECT,UPDATE / recipe_ingredient:DELETE,INSERT,SELECT / recipe_note:INSERT,SELECT,UPDATE / recipe_tag:DELETE,INSERT,SELECT,UPDATE / recipe_tag_link:DELETE,INSERT,SELECT / shopping_list:INSERT,SELECT,UPDATE / shopping_memo:SELECT,UPDATE / shopping_tab:INSERT,SELECT,UPDATE / unit:DELETE,INSERT,SELECT,UPDATE',
     coalesce((select string_agg(relname || ':' || privs, ' / ' order by relname) from authed_privs), '(なし)')
   union all
   select 6, 'ポリシーの数(household 1・member 1)',
@@ -198,7 +198,15 @@ select "check", ok, detail from (
       and not exists (select 1 from public.genre group by household_id, sort_order having count(*) > 1),
     (select count(*) from public.genre where is_supply)::text || ' / ' || (select count(*) from public.household)::text
   union all
-  select 29, 'レシピ: 9つの表の RLS、ポリシー31、保存と献立の関数(anon は実行できない)、どの世帯にも消せないタグが1つ',
+  select 29, 'やることと覚書: テーブル3つ・RLS 有効・ポリシー12・trigger 6',
+    (select count(*) from tbl where nspname = 'public' and relname in ('chore', 'chore_log', 'note') and relrowsecurity) = 3
+      and (select count(*) from pg_policies where schemaname = 'public' and tablename in ('chore', 'chore_log', 'note')) = 12
+      and (select count(*) from pg_trigger as t where not t.tgisinternal and t.tgname in ('chore_set_updated_at', 'chore_log_set_updated_at', 'note_set_updated_at', 'chore_broadcast', 'chore_log_broadcast', 'note_broadcast')) = 6,
+    'テーブル ' || (select count(*) from tbl where nspname = 'public' and relname in ('chore', 'chore_log', 'note') and relrowsecurity)::text
+      || ' / ポリシー ' || (select count(*) from pg_policies where schemaname = 'public' and tablename in ('chore', 'chore_log', 'note'))::text
+      || ' / trigger ' || (select count(*) from pg_trigger as t where not t.tgisinternal and t.tgname in ('chore_set_updated_at', 'chore_log_set_updated_at', 'note_set_updated_at', 'chore_broadcast', 'chore_log_broadcast', 'note_broadcast'))::text
+  union all
+  select 30, 'レシピ: 9つの表の RLS、ポリシー31、保存と献立の関数(anon は実行できない)、どの世帯にも消せないタグが1つ',
     (select count(*) from tbl where nspname = 'public' and (relname like 'recipe%' or relname = 'meal_plan_item') and relrowsecurity) = 9
       and (select count(*) from pg_policies where schemaname = 'public' and (tablename like 'recipe%' or tablename = 'meal_plan_item')) = 31
       and has_function_privilege('authenticated', 'public.save_recipe(uuid, uuid, jsonb, jsonb, uuid[])', 'EXECUTE')

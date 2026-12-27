@@ -45,6 +45,13 @@ export const SlidersIcon = solid(
   />,
 );
 
+export const ChoreIcon = solid(
+  <path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm-1.200 14.200-3.900-3.900 1.700-1.700 2.200 2.200 4.800-4.800 1.700 1.700z" />,
+);
+export const NoteIcon = solid(
+  <path d="M6 2h9l5 5v13a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zm2 10v1.800h8V12zm0 4v1.800h6V16z" />,
+);
+
 /** 品物・ジャンルの絵。飾りなので読み上げない。size: 在庫の行 26px、買い物の行 22px、品物の編集 38px、空の画面 56px */
 const PIC = { md: ["w-7.5", 26], sm: ["w-6.5", 22], lg: ["w-11", 32], xl: ["w-12", 38], hero: ["w-auto", 56] } as const;
 export function Pic({ children, size = "md", className }: { children: string; size?: keyof typeof PIC; className?: string }) {
