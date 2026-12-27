@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cookStats, isRecentlyCooked, mergeIngredients, suggest } from "./logic";
+import { cookStats, isRecentlyCooked, mergeIngredients, resizeSuggestion, suggest } from "./logic";
 import type { Recipe } from "./types";
 
 const recipe = (id: string, tagIds: string[] = [], ingredients: Recipe["ingredients"] = []): Recipe => ({
@@ -37,6 +37,22 @@ describe("おすすめ(MP-F02)", () => {
   it("野菜たっぷりが条件に合わなければ、ほかで出す", () => {
     expect(run(2, () => 0, [recipe("a"), recipe("b")])).toHaveLength(2);
   });
+});
+
+describe("おすすめの品数を変える(OD-recipes-20)", () => {
+  const all = [recipe("v", ["veg"]), recipe("a"), recipe("b"), recipe("c"), recipe("new")];
+  const run = (ids: string[], count: number, removed: string[] = []) =>
+    resizeSuggestion({ ids, removed, count, recipes: all, cooks: [cook("new", "2026-12-20")], vegTagId: "veg", today: "2026-12-26", random: () => 0.5 });
+  it("増やすと、今の品の後ろに差だけ足す。自分で外した品は、ほかが無いときだけ", () => {
+    expect(run(["v", "a"], 3, ["b"])).toEqual(["v", "a", "c"]);
+    expect(run(["v", "a"], 9, ["b"])).toEqual(["v", "a", "c", "b"]);
+  });
+  it("減らすと、後ろから外す。最後の野菜たっぷりは残す", () => {
+    expect(run(["a", "b", "c"], 2)).toEqual(["a", "b"]);
+    expect(run(["a", "b", "v"], 2)).toEqual(["a", "v"]);
+    expect(run(["a", "v"], 1)).toEqual(["v"]);
+  });
+  it("野菜たっぷりが無ければ、足すときに先に入れる", () => expect(run(["a"], 2)).toEqual(["a", "v"]));
 });
 
 describe("材料のまとめ(OD-recipes-11)", () => {

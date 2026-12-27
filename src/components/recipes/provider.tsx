@@ -10,12 +10,18 @@ import type { RecipeData, ImportDraft } from "@/modules/recipes/types";
 
 // レシピの画面のデータ。全部を1つの値で持ち、書いたあとと相手の変更の知らせで読み直す。電波があるときだけ書ける(OD-recipes-14)。
 type Load = "loading" | "ready" | "error";
-type Act = {
-  /** 同じ key の操作が終わるまで、2回めを受け付けない */
+type Patch = (d: RecipeData) => RecipeData;
+export type Act = {
+  /** 同じ key の操作が終わるまで、2回めを受け付けない(queue のときは、前の操作のあとに順に送る) */
   key: string;
+  queue?: boolean;
   run: () => Promise<RecipeResult>;
-  /** 保存を待たずに画面を変える */
-  patch?: (d: RecipeData) => RecipeData;
+  /** 保存を待たずに画面を変える。失敗したら元に戻る。読み直した値に重ねるので、2回当てても同じ結果にする */
+  patch?: Patch;
+  /** 保存できたら画面を変える(直後の読み直しが失敗しても、保存した内容を見せる)。これも2回当てて同じ結果にする */
+  commit?: Patch;
+  /** 失敗の文を渡す先(既定は下の知らせ。保存のボタンがある画面は、ボタンを隠さないようにその場に出す) */
+  onFail?: (message: string) => void;
   messages?: Partial<Record<RecipeFailure, string>>;
 };
 type RecipesValue = {
@@ -23,7 +29,7 @@ type RecipesValue = {
   data: RecipeData;
   load: Load;
   offline: boolean;
-  reload: () => Promise<void>;
+  reload: () => Promise<boolean>;
   act: (a: Act) => Promise<boolean>;
   /** 取り込みから編集へ渡す下書き */
   draft: ImportDraft | null;
@@ -42,19 +48,24 @@ export function RecipesProvider({ children }: { children: React.ReactNode }) {
   const [offline, setOffline] = useState(false);
   const [draft, setDraft] = useState<ImportDraft | null>(null);
   const seq = useRef(0);
-  const running = useRef(new Set<string>());
+  const running = useRef(new Map<string, Promise<RecipeResult>>());
+  const base = useRef(EMPTY); // サーバーにある内容
+  const live = useRef<Patch[]>([]); // 保存を待っている変更
+  const show = useCallback(() => setData(live.current.reduce((d, p) => p(d), base.current)), []);
 
   const reload = useCallback(async () => {
     const mine = ++seq.current;
     const r = await fetchRecipes();
-    if (mine !== seq.current) return; // あとから始めた読み込みが勝つ
+    if (mine !== seq.current) return true; // あとから始めた読み込みが勝つ
     if (r.ok) {
-      setData(r.value);
+      base.current = r.value;
+      show();
       setLoad("ready");
     } else {
       setLoad((l) => (l === "ready" ? l : "error"));
     }
-  }, []);
+    return r.ok;
+  }, [show]);
 
   useEffect(() => {
     if (!householdId) return;
@@ -80,22 +91,31 @@ export function RecipesProvider({ children }: { children: React.ReactNode }) {
   }, [householdId, reload]);
 
   const act = useCallback(
-    async ({ key, run, patch, messages }: Act) => {
+    async ({ key, queue, run, patch, commit, messages, onFail = notify }: Act) => {
       if (!navigator.onLine) {
-        notify(MSG_OFFLINE);
+        onFail(MSG_OFFLINE);
         return false;
       }
-      if (running.current.has(key)) return false;
-      running.current.add(key);
-      seq.current++; // 途中の読み込みの古い結果で、先に変えた画面を戻さない
-      if (patch) setData(patch);
-      const r = await run();
-      if (!r.ok) notify(messages?.[r.reason] ?? FAILED);
-      await reload();
-      running.current.delete(key);
+      const before = running.current.get(key);
+      if (before && !queue) return false;
+      const sent = before ? before.then(run) : run();
+      running.current.set(key, sent);
+      if (patch) {
+        live.current = [...live.current, patch];
+        show();
+      }
+      const r = await sent;
+      const keep = patch ?? commit;
+      if (r.ok && keep) base.current = keep(base.current);
+      live.current = live.current.filter((x) => x !== patch);
+      if (keep) show();
+      if (!r.ok) onFail(messages?.[r.reason] ?? FAILED);
+      const loading = reload(); // 始めた時点で、途中の古い読み込みは捨てられる
+      if (r.ok && !keep && !(await loading)) notify("保存しました。画面は、つながったときに新しくなります。");
+      if (running.current.get(key) === sent) running.current.delete(key);
       return r.ok;
     },
-    [reload],
+    [reload, show],
   );
 
   const value = useMemo(() => ({ householdId, data, load, offline, reload, act, draft, setDraft }), [householdId, data, load, offline, reload, act, draft]);

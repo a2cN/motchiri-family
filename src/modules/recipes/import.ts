@@ -51,7 +51,7 @@ export function parseImport(source: string): Imported | null {
       .map((x) => x as Record<string, unknown>)
       .map((x) => ({ name: text(x?.name, 100), amount: text(x?.amount, 20), unit: text(x?.unit, 20) }))
       .filter((x) => x.name),
-    steps: (Array.isArray(raw.steps) ? raw.steps.map((s) => text(s, 2000)).filter(Boolean).join("\n") : text(raw.steps, 20_000)).slice(0, 20_000),
+    steps: Array.isArray(raw.steps) ? raw.steps.map((s) => text(s, Infinity)).filter(Boolean).join("\n") : text(raw.steps, Infinity), // 長すぎるときは、保存のときに知らせる
   };
   // 名前が無くても、材料か手順が読めれば編集画面で足してもらう
   return result.name || result.ingredients.length > 0 || result.steps ? result : null;

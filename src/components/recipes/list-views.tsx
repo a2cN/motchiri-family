@@ -13,7 +13,8 @@ import { cookStats, formatAmount } from "@/modules/recipes/logic";
 import type { Recipe } from "@/modules/recipes/types";
 import { todayInJst } from "@/modules/stock/dates";
 import { cn } from "cn";
-import { DishPic, FilterChips, MoreSheet, NO_FILTER, NoteSheet, RecipeFrame, Sheet, SheetRow, detailHref, editHref, lastText, matches, shortDate, useCook, useGo, type NoteTarget } from "./parts";
+import { DishPic, FilterChips, MoreSheet, NO_FILTER, RecipeFrame, Sheet, SheetRow, detailHref, editHref, lastText, matches, shortDate, useCook, useGo } from "./parts";
+import { NoteSheet, type NoteTarget } from "./note-sheet";
 import { useRecipes } from "./provider";
 
 const linkButton = (variant: "default" | "secondary", className?: string) => cn(buttonVariants({ variant }), "w-full", className);
@@ -112,7 +113,7 @@ function Fact({ value, label }: { value: string; label: string }) {
 export function RecipeDetailView() {
   const id = useSearchParams().get("id");
   const { data, act, householdId, setDraft } = useRecipes();
-  const { cook } = useCook();
+  const { cookToday } = useCook();
   const go = useGo();
   const [note, setNote] = useState<NoteTarget | null>(null);
   const recipe = data.recipes.find((r) => r.id === id);
@@ -139,7 +140,7 @@ export function RecipeDetailView() {
             <MoreSheet
               title={recipe.name}
               actions={[
-                { label: "今日 作った", onSelect: () => void cook(recipe, null, todayInJst()) },
+                { label: "今日 作った", onSelect: () => cookToday(recipe, todayInJst()) },
                 { label: "献立に足す", onSelect: () => void addToPlan(recipe) },
                 { label: "このレシピを消す", danger: true, onSelect: () => void remove(recipe) },
               ]}

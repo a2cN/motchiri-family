@@ -14,6 +14,7 @@ import { IMPORT_PROMPT, parseImport, type Imported } from "@/modules/recipes/imp
 import { EMPTY_INPUT, type Master, type Recipe, type RecipeData, type RecipeInput } from "@/modules/recipes/types";
 import { RecipeFrame, detailHref, editHref, importHref, useGo } from "./parts";
 import { useRecipes } from "./provider";
+import { SaveButton, useSave, useUnsaved } from "./save";
 
 // ---- 編集(RC-F01) ----
 export function RecipeEditView() {
@@ -32,8 +33,9 @@ export function RecipeEditView() {
   );
 }
 
-// 手順。やることリストのように、1行に1つ書いて増やす。改行で次の行、空の行で消すキーを押すと前の行へ戻る
-type StepRow = { key: number; text: string };
+// 手順。やることリストのように、1行に1つ書いて増やす。改行で次の行、行の先頭で消すキーを押すと前の行につなぐ(OD-recipes-21)
+type StepRow = { key: string; text: string };
+const newStep = (text: string): StepRow => ({ key: crypto.randomUUID(), text });
 const toLines = (s: string) => s.split(/\r?\n/).map((x) => x.trim()).filter(Boolean);
 function StepInput({ value, onText, ...props }: { value: string; onText: (s: string) => void } & Omit<React.ComponentProps<typeof Textarea>, "value" | "onChange">) {
   const ref = useRef<HTMLTextAreaElement>(null);
@@ -52,43 +54,61 @@ function StepInput({ value, onText, ...props }: { value: string; onText: (s: str
   return <Textarea ref={ref} rows={1} value={value} onChange={(e) => onText(e.target.value)} {...props} />;
 }
 
-function StepsEditor({ rows, setRows }: { rows: StepRow[]; setRows: (rows: StepRow[]) => void }) {
-  const [focusKey, setFocusKey] = useState<number | null>(null);
-  /** n 行目を texts に置き換え、最後の行に入力を移す */
-  const replace = (n: number, texts: string[]) => {
-    const from = Math.max(-1, ...rows.map((r) => r.key)) + 1;
-    const added = texts.map((text, i) => ({ key: i === 0 && rows[n] ? rows[n].key : from + i, text }));
+function StepsEditor({ rows, setRows }: { rows: StepRow[]; setRows: React.Dispatch<React.SetStateAction<StepRow[]>> }) {
+  const [caret, setCaret] = useState<{ key: string; at: number } | null>(null);
+  useLayoutEffect(() => {
+    const el = caret && document.getElementById(`recipe-step-${caret.key}`);
+    if (!(el instanceof HTMLTextAreaElement)) return;
+    el.focus();
+    el.setSelectionRange(caret!.at, caret!.at);
+  }, [caret]);
+  /** n 行目を texts に置き換え、最後の行の at 文字目に入力を移す */
+  const replace = (n: number, texts: string[], at: number) => {
+    const added = texts.map((text, i) => (i === 0 && rows[n] ? { ...rows[n], text } : newStep(text)));
     setRows([...rows.slice(0, n), ...added, ...rows.slice(n + 1)]);
-    setFocusKey(added.at(-1)!.key);
+    setCaret({ key: added.at(-1)!.key, at });
   };
-  const remove = (n: number) => setRows(rows.filter((_, i) => i !== n));
+  const paste = (n: number, v: string) => {
+    const lines = toLines(v);
+    replace(n, lines.length > 0 ? lines : [""], lines.at(-1)?.length ?? 0);
+  };
+  const joinPrev = (n: number) => {
+    const prev = rows[n - 1];
+    setRows([...rows.slice(0, n - 1), { ...prev, text: prev.text + rows[n].text }, ...rows.slice(n + 1)]);
+    setCaret({ key: prev.key, at: prev.text.length });
+  };
+  const remove = (n: number) => {
+    const row = rows[n];
+    setRows(rows.filter((r) => r !== row));
+    if (row.text.trim() === "") return;
+    notify(`手順${n + 1}を消しました`, { label: "元に戻す", onClick: () => setRows((now) => (now.some((r) => r.key === row.key) ? now : now.toSpliced(n, 0, row))) });
+  };
   return (
     <Group>
       {rows.map((r, n) => (
         <div key={r.key} className="flex items-start gap-1.5 py-1.5 pr-1.5">
           <span aria-hidden="true" className="flex h-11 w-6 shrink-0 items-center text-muted-foreground tabular-nums">{n + 1}</span>
           <StepInput
-            id={`recipe-step-${r.key}`} aria-label={`手順${n + 1}`} className="min-h-11 min-w-0 flex-1 overflow-hidden rounded-field bg-muted px-3 py-2" maxLength={2000} enterKeyHint="next"
-            autoFocus={r.key === focusKey} value={r.text}
+            id={`recipe-step-${r.key}`} aria-label={`手順${n + 1}`} className="min-h-11 min-w-0 flex-1 overflow-hidden rounded-field bg-muted px-3 py-2" enterKeyHint="next"
+            value={r.text}
             // 何行かの文を貼ったら、行ごとに分ける
-            onText={(v) => (/\n/.test(v) ? replace(n, toLines(v).length > 0 ? toLines(v) : [""]) : setRows(rows.map((x) => (x.key === r.key ? { ...x, text: v } : x))))}
+            onText={(v) => (/\n/.test(v) ? paste(n, v) : setRows(rows.map((x) => (x.key === r.key ? { ...x, text: v } : x))))}
             onKeyDown={(e) => {
               if (e.nativeEvent.isComposing || e.keyCode === 229) return; // 変換の確定の Enter(Safari は 229 で届く)
               const at = e.currentTarget.selectionStart;
               if (e.key === "Enter") {
                 e.preventDefault();
-                if (r.text.trim() !== "") replace(n, [r.text.slice(0, at), r.text.slice(e.currentTarget.selectionEnd)]);
-              } else if (e.key === "Backspace" && r.text === "" && n > 0) {
+                if (r.text.trim() !== "") replace(n, [r.text.slice(0, at), r.text.slice(e.currentTarget.selectionEnd)], 0);
+              } else if (e.key === "Backspace" && at === 0 && e.currentTarget.selectionEnd === 0 && n > 0) {
                 e.preventDefault();
-                document.getElementById(`recipe-step-${rows[n - 1].key}`)?.focus();
-                remove(n);
+                joinPrev(n);
               }
             }}
           />
           <Button type="button" variant="danger" size="text" aria-label={`手順${n + 1}を消す`} onClick={() => remove(n)}>消す</Button>
         </div>
       ))}
-      <Button type="button" variant="ghost" size="text" onClick={() => replace(rows.length, [""])}>
+      <Button type="button" variant="ghost" size="text" onClick={() => replace(rows.length, [""], 0)}>
         <PlusIcon />
         手順を足す
       </Button>
@@ -97,9 +117,11 @@ function StepsEditor({ rows, setRows }: { rows: StepRow[]; setRows: (rows: StepR
 }
 
 type IngredientRow = { key: number; name: string; amount: string; unit: string };
+const MAX_STEPS = 20_000; // DB の上限
 const digits = (s: string) => s.normalize("NFKC").trim();
 function EditForm({ id, initial, missing }: { id: string | null; initial: RecipeInput; missing: string[] }) {
-  const { data, act, householdId, setDraft } = useRecipes();
+  const { data, householdId, setDraft } = useRecipes();
+  const { save, saving, error } = useSave();
   const go = useGo();
   const [newId] = useState(() => id ?? crypto.randomUUID()); // 保存をやり直しても、2つできない
   const [name, setName] = useState(initial.name);
@@ -108,13 +130,20 @@ function EditForm({ id, initial, missing }: { id: string | null; initial: Recipe
   const [active, setActive] = useState(initial.activeMinutes?.toString() ?? "");
   const [total, setTotal] = useState(initial.totalMinutes?.toString() ?? "");
   const [url, setUrl] = useState(initial.url);
-  const [steps, setSteps] = useState<StepRow[]>(() => toLines(initial.steps).map((text, key) => ({ key, text })));
+  const [steps, setSteps] = useState<StepRow[]>(() => toLines(initial.steps).map(newStep));
   const [tagIds, setTagIds] = useState(initial.tagIds);
   const [rows, setRows] = useState<IngredientRow[]>(() => initial.ingredients.map((i, key) => ({ key, ...i })));
-  const [errors, setErrors] = useState<Partial<Record<"name" | "active" | "total" | "url", string>>>({});
+  const [errors, setErrors] = useState<Partial<Record<"name" | "active" | "total" | "url" | "ingredients" | "steps", string>>>({});
   const setRow = (key: number, patch: Partial<IngredientRow>) => setRows((rs) => rs.map((r) => (r.key === key ? { ...r, ...patch } : r)));
 
-  const save = async () => {
+  const stepText = steps.map((x) => x.text.trim()).filter(Boolean).join("\n");
+  const ingredients = rows.map((r) => ({ name: r.name.trim(), amount: r.amount.trim(), unit: r.unit.trim() })).filter((r) => r.name || r.amount || r.unit);
+  const nameless = rows.find((r) => r.name.trim() === "" && (r.amount.trim() || r.unit.trim())); // 分量だけの行を、黙って捨てない
+  const now = JSON.stringify([name, genreId, categoryId, active, total, url, stepText, tagIds, ingredients]);
+  const [first] = useState(now);
+  const { leave, dialog } = useUnsaved(now !== first, saving);
+
+  const submit = async () => {
     const minutes = (s: string) => (digits(s) === "" ? null : Number(digits(s)));
     const bad = (s: string) => digits(s) !== "" && !/^\d{1,5}$/.test(digits(s));
     const next = {
@@ -122,18 +151,26 @@ function EditForm({ id, initial, missing }: { id: string | null; initial: Recipe
       ...(bad(active) && { active: "分を数で入れてください" }),
       ...(bad(total) && { total: "分を数で入れてください" }),
       ...(url.trim() !== "" && !/^https?:\/\//i.test(url.trim()) && { url: "http で始まるリンクを入れてください" }),
+      ...(nameless && { ingredients: "品名の無い材料があります。品名を入れるか、行を消してください。" }),
+      ...(stepText.length > MAX_STEPS && { steps: `手順が長すぎます。全部で${MAX_STEPS}字までにしてください(今は${stepText.length}字)。` }),
     };
     setErrors(next);
-    const first = Object.keys(next)[0];
-    if (first) return document.getElementById(`recipe-${first}`)?.focus(); // 通知は「保存する」に重なるので出さない
+    const bad1 = Object.keys(next)[0];
+    if (bad1) return document.getElementById(bad1 === "ingredients" ? `ingredient-${nameless!.key}` : bad1 === "steps" ? `recipe-step-${steps[0].key}` : `recipe-${bad1}`)?.focus(); // 通知は「保存する」に重なるので出さない
     const input: RecipeInput = {
-      name: name.trim(), genreId: genreId || null, categoryId: categoryId || null, activeMinutes: minutes(active), totalMinutes: minutes(total), url: url.trim(), steps: steps.map((x) => x.text.trim()).filter(Boolean).join("\n"), tagIds,
-      ingredients: rows.map((r) => ({ name: r.name.trim(), amount: r.amount.trim(), unit: r.unit.trim() })).filter((r) => r.name !== ""),
+      name: name.trim(), genreId: genreId || null, categoryId: categoryId || null, activeMinutes: minutes(active), totalMinutes: minutes(total), url: url.trim(), steps: stepText, tagIds, ingredients,
     };
-    if (await act({ key: "save", run: () => saveRecipe(householdId, newId, input) })) {
+    const saved: Recipe = { ...input, id: newId };
+    const ok = await save({
+      key: `recipe:${newId}`,
+      run: () => saveRecipe(householdId, newId, input),
+      commit: (d) => ({ ...d, recipes: d.recipes.some((r) => r.id === newId) ? d.recipes.map((r) => (r.id === newId ? saved : r)) : [saved, ...d.recipes] }),
+    });
+    if (!ok) return;
+    leave(() => {
       setDraft(null);
       go(detailHref(newId));
-    }
+    });
   };
   const text = (field: "name" | "active" | "total" | "url", label: string, value: string, set: (v: string) => void, props: React.ComponentProps<typeof Input> = {}) => (
     <Field label={label} htmlFor={`recipe-${field}`} error={errors[field]} errorId={`recipe-${field}-err`}>
@@ -149,7 +186,7 @@ function EditForm({ id, initial, missing }: { id: string | null; initial: Recipe
     </Field>
   );
   return (
-    <div className="mt-3">
+    <fieldset disabled={saving} className="mt-3 min-w-0">
       <Group>
         {text("name", "名前", name, setName, { maxLength: 100 })}
         {select("genre", "ジャンル", genreId, setGenreId, data.genres)}
@@ -172,7 +209,7 @@ function EditForm({ id, initial, missing }: { id: string | null; initial: Recipe
         <Group>
           {rows.map((r, n) => (
             <div key={r.key} className="flex items-center gap-1.5 py-1.5 pr-1.5">
-              <Input aria-label={`材料${n + 1}の品名`} className="flex-1" value={r.name} maxLength={100} autoComplete="off" onChange={(e) => setRow(r.key, { name: e.target.value })} />
+              <Input id={`ingredient-${r.key}`} aria-label={`材料${n + 1}の品名`} aria-invalid={(errors.ingredients && r.key === nameless?.key) || undefined} className="flex-1" value={r.name} maxLength={100} autoComplete="off" onChange={(e) => setRow(r.key, { name: e.target.value })} />
               <Input aria-label={`材料${n + 1}の分量`} className="w-16 px-2" value={r.amount} maxLength={20} autoComplete="off" onChange={(e) => setRow(r.key, { amount: e.target.value })} />
               <Input aria-label={`材料${n + 1}の単位`} className="w-16 px-2" value={r.unit} maxLength={20} autoComplete="off" onChange={(e) => setRow(r.key, { unit: e.target.value })} />
               <Button type="button" variant="danger" size="text" aria-label={`材料${n + 1}を消す`} onClick={() => setRows(rows.filter((x) => x.key !== r.key))}>消す</Button>
@@ -183,12 +220,15 @@ function EditForm({ id, initial, missing }: { id: string | null; initial: Recipe
             材料を足す
           </Button>
         </Group>
+        {errors.ingredients && nameless && <p role="alert" className="mx-4 mt-1.5 text-sm text-destructive">{errors.ingredients}</p>}
       </GroupSection>
       <GroupSection title="手順">
         <StepsEditor rows={steps} setRows={setSteps} />
+        {errors.steps && <p role="alert" className="mx-4 mt-1.5 text-sm text-destructive">{errors.steps}</p>}
       </GroupSection>
-      <Button type="button" className="mt-5 w-full" onClick={() => void save()}>保存する</Button>
-    </div>
+      <SaveButton className="mt-5" saving={saving} error={error} onClick={() => void submit()}>保存する</SaveButton>
+      {dialog}
+    </fieldset>
   );
 }
 

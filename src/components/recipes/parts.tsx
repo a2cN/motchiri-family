@@ -2,18 +2,17 @@
 
 import { Dialog } from "@base-ui/react/dialog";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { OfflineCard, loadStateBody, notify } from "@/components/stock/bits";
 import { Frame } from "@/components/stock/frame";
 import { DownIcon, MoreIcon, NextIcon, SlidersIcon, type SectionIcon } from "@/components/stock/icons";
 import type { ModuleNav } from "@/components/stock/sections";
 import { useAfterDelay } from "@/components/stock/stock-provider";
 import { Button } from "@/components/ui/button";
-import { Textarea } from "@/components/ui/textarea";
-import { addCook, addNote, setCookDeleted, setNoteDeleted, updateNote } from "@/lib/supabase/recipes";
+import { addCook, setCookDeleted } from "@/lib/supabase/recipes";
 import { dishEmoji } from "@/modules/recipes/emoji";
 import type { CookStat } from "@/modules/recipes/logic";
-import type { Note, Recipe, RecipeData } from "@/modules/recipes/types";
+import type { Recipe, RecipeData } from "@/modules/recipes/types";
 import { cn } from "cn";
 import { useRecipes } from "./provider";
 
@@ -55,6 +54,8 @@ export function RecipeFrame({ children, ...frame }: Omit<React.ComponentProps<ty
     <Frame nav={NAV} {...frame}>
       {offline && <OfflineCard subject="レシピ" className="mt-3" />}
       {children()}
+      {/* 下の知らせが、いちばん下のボタンを隠さないためのあき */}
+      <div aria-hidden="true" className="h-18" />
     </Frame>
   );
 }
@@ -184,63 +185,36 @@ export function FilterChips({ data, value, onChange }: { data: RecipeData; value
   );
 }
 
-// ---- 振り返り(RC-F06) ----
-export type NoteTarget = { recipe: Recipe; note: Note | null };
-export function NoteSheet({ target, onClose }: { target: NoteTarget | null; onClose: () => void }) {
-  return (
-    <Sheet title="振り返り" open={target !== null} onClose={onClose}>
-      {target && <NoteForm key={target.note?.id ?? "new"} {...target} onClose={onClose} />}
-    </Sheet>
-  );
-}
-function NoteForm({ recipe, note, onClose }: NoteTarget & { onClose: () => void }) {
-  const { householdId, act } = useRecipes();
-  const [body, setBody] = useState(note?.body ?? "");
-  const save = async () => {
-    if (body.trim() === "") return;
-    if (await act({ key: "note", run: () => (note ? updateNote(note.id, body) : addNote(householdId, recipe.id, body)) })) onClose();
-  };
-  const remove = async () => {
-    if (!note) return;
-    onClose();
-    if (await act({ key: "note", run: () => setNoteDeleted(note.id, true) }))
-      notify("振り返りを消しました", { label: "元に戻す", onClick: () => void act({ key: "note", run: () => setNoteDeleted(note.id, false) }) });
-  };
-  return (
-    <>
-      <p className="type-note text-muted-foreground">
-        {recipe.name}
-        {note && `・${shortDate(note.notedOn)}`}
-      </p>
-      <Textarea aria-label="振り返りの文" className="mt-2 min-h-32 rounded-field bg-muted p-3" maxLength={2000} value={body} onChange={(e) => setBody(e.target.value)} placeholder="実際はこう作った、こういう味が良かった など" />
-      <Button type="button" className="mt-3 w-full" onClick={() => void save()}>
-        保存する
-      </Button>
-      {note && (
-        <Button type="button" variant="danger" className="mt-1 w-full" onClick={() => void remove()}>
-          この振り返りを消す
-        </Button>
-      )}
-    </>
-  );
-}
-
 // ---- 「作った」(MP-F04、RC-F07) ----
+const COOKED = "もう「作った」になっています";
 export function useCook() {
   const { householdId, act, data } = useRecipes();
+  const undone = useRef(new Set<string>());
+  const cookOf = (planItemId: string) => data.cooks.find((c) => c.planItemId === planItemId);
+  const keyOf = (recipeId: string) => `cook:${recipeId}`; // 付ける・外すを同じ列に並べ、押した順に送る
   const cook = async (recipe: Recipe, planItemId: string | null, today: string) => {
     const id = crypto.randomUUID();
     const ok = await act({
-      key: `cook:${planItemId ?? recipe.id}`,
+      key: keyOf(recipe.id),
+      queue: true,
       run: () => addCook(householdId, id, recipe.id, planItemId),
-      patch: (d) => ({ ...d, cooks: [...d.cooks, { id, recipeId: recipe.id, planItemId, cookedOn: today }] }),
-      messages: { name_taken: "もう「作った」になっています" },
+      patch: (d) => ({ ...d, cooks: [...d.cooks.filter((c) => c.id !== id), { id, recipeId: recipe.id, planItemId, cookedOn: today }] }),
+      messages: { name_taken: COOKED },
     });
-    if (ok) notify(`${recipe.name}を作った`, { label: "元に戻す", onClick: () => void uncook(id) });
+    if (ok && !undone.current.has(id)) notify(`${recipe.name}を作った`, { label: "元に戻す", onClick: () => void uncook(id, recipe.id) });
   };
-  const uncook = (cookId: string) =>
-    act({ key: `uncook:${cookId}`, run: () => setCookDeleted(cookId, true), patch: (d) => ({ ...d, cooks: d.cooks.filter((c) => c.id !== cookId) }) });
-  return { cook, uncook, cookOf: (planItemId: string) => data.cooks.find((c) => c.planItemId === planItemId) };
+  const uncook = (cookId: string, recipeId: string) => {
+    undone.current.add(cookId);
+    return act({ key: keyOf(recipeId), queue: true, run: () => setCookDeleted(cookId, true), patch: (d) => ({ ...d, cooks: d.cooks.filter((c) => c.id !== cookId) }) });
+  };
+  /** レシピの ⋯ から。献立にある品なら献立の印も付け、同じ1回と数える(OD-recipes-18) */
+  const cookToday = (recipe: Recipe, today: string) => {
+    const item = data.plan.find((p) => p.recipeId === recipe.id);
+    const marked = item && cookOf(item.id);
+    if (marked?.cookedOn === today) return notify(COOKED);
+    void cook(recipe, item && !marked ? item.id : null, today);
+  };
+  return { cook, cookToday, uncook, cookOf };
 }
 
 /** 保存できたら行き先へ移る */

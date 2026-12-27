@@ -39,6 +39,22 @@ export function suggest({ recipes, cooks, vegTagId, count, today, random = Math.
   return (veg ? [veg, ...rest] : rest).slice(0, count);
 }
 
+/** 品数を変える。今の品は残し、差だけを足すか、後ろから外す(OD-recipes-20)。自分で外した品は、ほかが無いときだけ足す */
+export function resizeSuggestion({ ids, removed, count, ...rest }: Parameters<typeof suggest>[0] & { ids: string[]; removed: string[] }): string[] {
+  const { recipes, vegTagId } = rest;
+  const isVeg = (id: string) => !!vegTagId && !!recipes.find((r) => r.id === id)?.tagIds.includes(vegTagId);
+  const out = [...ids];
+  while (out.length > count) {
+    // 最後の1つの野菜たっぷりは残す
+    const only = out.filter(isVeg).length === 1;
+    const at = out.findLastIndex((id) => !(only && isVeg(id)));
+    out.splice(at < 0 ? out.length - 1 : at, 1);
+  }
+  const from = (list: Recipe[]) => suggest({ ...rest, recipes: list, vegTagId: out.some(isVeg) ? null : vegTagId, count: list.length }).map((r) => r.id);
+  const more = [...from(recipes.filter((r) => !out.includes(r.id) && !removed.includes(r.id))), ...from(recipes.filter((r) => !out.includes(r.id) && removed.includes(r.id)))];
+  return [...out, ...more.slice(0, count - out.length)];
+}
+
 export type MergedIngredient = { name: string; amounts: string };
 
 /** 同じ名前の材料をまとめる。量・単位の計算はしない(MP-F05) */

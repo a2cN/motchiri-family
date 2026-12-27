@@ -1,5 +1,5 @@
 import { getSupabase } from "./client";
-import type { Ingredient, Master, RecipeData, RecipeInput, Tag } from "@/modules/recipes/types";
+import type { Cook, Ingredient, Master, PlanItem, RecipeData, RecipeInput, Tag } from "@/modules/recipes/types";
 
 // レシピのデータの読み書き(supabase-js を呼ぶのは lib/supabase だけ)。失敗は種類だけを返し、エラーの中身は画面に出さない。
 export type RecipeFailure = "name_taken" | "in_use" | "failed";
@@ -76,12 +76,26 @@ export const setRecipeDeleted = (id: string, deleted: boolean) => done(getSupaba
 export const setMealPlan = (householdId: string, recipeIds: string[], keep: boolean) =>
   done(getSupabase().rpc("set_meal_plan", { p_household_id: householdId, p_recipe_ids: recipeIds, p_keep: keep }));
 
+/** やめた献立を、同じ id で戻す。消したときに外れた「作った」もつなぎ直す */
+export async function restoreMealPlan(householdId: string, plan: PlanItem[], cooks: Cook[]): Promise<RecipeResult> {
+  const db = getSupabase();
+  const r = await done(
+    db.from("meal_plan_item").upsert(plan.map((p, n) => ({ id: p.id, household_id: householdId, recipe_id: p.recipeId, sort_order: n + 1 })), { onConflict: "id", ignoreDuplicates: true }),
+  );
+  if (!r.ok) return r;
+  const linked = await Promise.all(cooks.map((c) => done(db.from("recipe_cook").update({ meal_plan_item_id: c.planItemId }).eq("id", c.id))));
+  return linked.find((x) => !x.ok) ?? r;
+}
+
 export const addCook = (householdId: string, id: string, recipeId: string, planItemId: string | null) =>
   done(getSupabase().from("recipe_cook").insert({ id, household_id: householdId, recipe_id: recipeId, meal_plan_item_id: planItemId }));
 export const setCookDeleted = (id: string, deleted: boolean) => done(getSupabase().from("recipe_cook").update(mark(deleted)).eq("id", id));
 
-export const addNote = (householdId: string, recipeId: string, body: string) =>
-  done(getSupabase().from("recipe_note").insert({ household_id: householdId, recipe_id: recipeId, body }));
+/** 返事だけが失われて押し直しても、同じ id なので2つにならない。2回めは、直した文を入れる */
+export const addNote = async (householdId: string, id: string, recipeId: string, body: string): Promise<RecipeResult> => {
+  const r = await done(getSupabase().from("recipe_note").insert({ id, household_id: householdId, recipe_id: recipeId, body }));
+  return !r.ok && r.reason === "name_taken" ? updateNote(id, body) : r;
+};
 export const updateNote = (id: string, body: string) => done(getSupabase().from("recipe_note").update({ body }).eq("id", id));
 export const setNoteDeleted = (id: string, deleted: boolean) => done(getSupabase().from("recipe_note").update(mark(deleted)).eq("id", id));
 
@@ -115,11 +129,12 @@ export async function fetchShopTarget(): Promise<RecipeResult<ShopTarget>> {
     },
   };
 }
-/** 並びは DB の trigger が一番下に付ける */
+/** 並びは DB の trigger が一番下に付ける。押し直しで同じ id が来たら、もう入っているので足さない */
 export const addToShopping = (householdId: string, tabId: string, rows: { id: string; name: string; itemId: string | null }[]) =>
   done(
-    getSupabase().from("shopping_list").insert(
+    getSupabase().from("shopping_list").upsert(
       rows.map((r) => ({ id: r.id, household_id: householdId, tab_id: tabId, name: r.name, item_id: r.itemId, source: "recipe" })) as never,
+      { onConflict: "id", ignoreDuplicates: true },
     ),
   );
 export const removeFromShopping = (ids: string[]) => done(getSupabase().from("shopping_list").update(mark(true)).in("id", ids));
