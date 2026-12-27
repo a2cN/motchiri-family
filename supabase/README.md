@@ -101,10 +101,10 @@ npm run db:stop       # 止める(データは消える)
 1. H4 の手順で `migrations/20261227100000_weekly_digest.sql` を当てる
 2. 値を用意する: チャネルアクセストークン(長期。LINE Developers → チャネル → Messaging API設定)、チャネルシークレット(同 → チャネル基本設定)、`DIGEST_CRON_SECRET`(自分で作る長いランダムな文字列。`openssl rand -hex 32`)
 3. Edge Functions → Secrets に登録: `LINE_CHANNEL_ACCESS_TOKEN`、`LINE_CHANNEL_SECRET`、`DIGEST_CRON_SECRET`、`APP_URL`(アプリの `…/chores/` の URL)
-4. 関数を公開する: `cd app && npx supabase login && npx supabase functions deploy weekly-digest line-webhook --project-ref <ID>`(`config.toml` により JWT の検証は切れる)
+4. 関数を公開する: `cd app && npx supabase login && npx supabase functions deploy weekly-digest line-webhook --remote=<ID>`(`config.toml` により JWT の検証は切れる)
 5. 宛先の ID を取る: LINE Developers の Webhook URL に `https://<ID>.supabase.co/functions/v1/line-webhook` を入れて「Webhookの利用」をオンにする。2人がそれぞれ公式アカウントに何か送ると、自分の ID(`U…`)が返ってくる
 6. `ops/link-line.sql` で、2人の ID をメンバーに結びつける
-7. 後片付け: Webhook の利用をオフにし、`npx supabase functions delete line-webhook --project-ref <ID>`
+7. 後片付け: Webhook の利用をオフにし、`npx supabase functions delete line-webhook --remote=<ID>`
 8. 試しに送る(土曜でなくても送れる。日付は実行した日): `curl -X POST https://<ID>.supabase.co/functions/v1/weekly-digest -H "x-digest-secret: <値>"` → `{"sent":2,"failed":0,"skipped":0}`
 9. `ops/schedule-digest.sql` で定期実行を登録する
 
