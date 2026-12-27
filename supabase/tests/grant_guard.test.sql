@@ -73,6 +73,7 @@ select results_eq(
     ('location:DELETE'), ('location:INSERT'), ('location:SELECT'), ('location:UPDATE'),
     ('member:SELECT'),
     ('note:DELETE'), ('note:INSERT'), ('note:SELECT'), ('note:UPDATE'),
+    ('notification_log:SELECT'),
     ('shopping_list:INSERT'), ('shopping_list:SELECT'), ('shopping_list:UPDATE'),
     ('shopping_memo:SELECT'), ('shopping_memo:UPDATE'),
     ('shopping_tab:INSERT'), ('shopping_tab:SELECT'), ('shopping_tab:UPDATE'),

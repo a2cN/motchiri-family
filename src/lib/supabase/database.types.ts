@@ -247,6 +247,52 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"notification_log": {
+                  Row: {
+                    "created_at": string,"household_id": string,"id": string,"message": string,"ok": boolean,"sent_for": string,"status": number | null,"user_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"household_id": string,"id"?: string,"message": string,"ok": boolean,"sent_for": string,"status"?: number | null,"user_id": string
+                  }
+                  Update: {
+                    "created_at"?: string,"household_id"?: string,"id"?: string,"message"?: string,"ok"?: boolean,"sent_for"?: string,"status"?: number | null,"user_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "notification_log_household_id_fkey"
+      columns: ["household_id"]
+isOneToOne: false
+      referencedRelation: "household"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"notification_targets": {
+                  Row: {
+                    "created_at": string,"household_id": string,"line_user_id": string,"user_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"household_id": string,"line_user_id": string,"user_id": string
+                  }
+                  Update: {
+                    "created_at"?: string,"household_id"?: string,"line_user_id"?: string,"user_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "notification_targets_household_id_fkey"
+      columns: ["household_id"]
+isOneToOne: false
+      referencedRelation: "household"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "notification_targets_user_id_fkey"
+      columns: ["user_id"]
+isOneToOne: true
+      referencedRelation: "member"
+      referencedColumns: ["user_id"]
+    }
+                  ]
                 },"recipe": {
                   Row: {
                     "active_minutes": number | null,"category_id": string | null,"created_at": string,"deleted_at": string | null,"genre_id": string | null,"household_id": string,"id": string,"name": string,"steps": string,"total_minutes": number | null,"updated_at": string,"url": string

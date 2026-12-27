@@ -1,3 +1,4 @@
+import { DigestWarning } from "@/components/digest-warning";
 import { ModuleLink } from "@/components/module-link";
 import { PortalHeader, Main } from "@/components/site-header";
 import { NextIcon, Pic } from "@/components/stock/icons";
@@ -8,6 +9,7 @@ export default function Home() {
     <div data-surface="grouped" className="flex min-h-dvh flex-1 flex-col bg-grouped">
       <PortalHeader />
       <Main>
+        <DigestWarning />
         <ul className="grid gap-3">
           {portalModules.map((m) => (
             <li key={m.id}>
