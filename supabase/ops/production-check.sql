@@ -85,7 +85,7 @@ select "check", ok, detail from (
   union all
   select 5, 'authenticated の権限が一覧のとおり(倉庫のテーブル5つ・買い物リストとメモ・やることと覚書・レシピと献立を含む)',
     coalesce((select string_agg(relname || ':' || privs, ' / ' order by relname) from authed_privs), '')
-      = 'chore:DELETE,INSERT,SELECT,UPDATE / chore_log:DELETE,INSERT,SELECT,UPDATE / genre:DELETE,INSERT,SELECT,UPDATE / household:SELECT / item:DELETE,INSERT,SELECT,UPDATE / item_stock:DELETE,INSERT,SELECT,UPDATE / location:DELETE,INSERT,SELECT,UPDATE / meal_plan_item:DELETE,INSERT,SELECT,UPDATE / member:SELECT / note:DELETE,INSERT,SELECT,UPDATE / recipe:INSERT,SELECT,UPDATE / recipe_category:DELETE,INSERT,SELECT,UPDATE / recipe_cook:INSERT,SELECT,UPDATE / recipe_genre:DELETE,INSERT,SELECT,UPDATE / recipe_ingredient:DELETE,INSERT,SELECT / recipe_note:INSERT,SELECT,UPDATE / recipe_tag:DELETE,INSERT,SELECT,UPDATE / recipe_tag_link:DELETE,INSERT,SELECT / shopping_list:INSERT,SELECT,UPDATE / shopping_memo:SELECT,UPDATE / shopping_tab:INSERT,SELECT,UPDATE / unit:DELETE,INSERT,SELECT,UPDATE',
+      = 'chore:DELETE,INSERT,SELECT,UPDATE / chore_log:DELETE,INSERT,SELECT,UPDATE / genre:DELETE,INSERT,SELECT,UPDATE / household:SELECT / item:DELETE,INSERT,SELECT,UPDATE / item_stock:DELETE,INSERT,SELECT,UPDATE / location:DELETE,INSERT,SELECT,UPDATE / meal_plan_item:DELETE,INSERT,SELECT,UPDATE / member:SELECT / note:DELETE,INSERT,SELECT,UPDATE / notification_log:SELECT / recipe:INSERT,SELECT,UPDATE / recipe_category:DELETE,INSERT,SELECT,UPDATE / recipe_cook:INSERT,SELECT,UPDATE / recipe_genre:DELETE,INSERT,SELECT,UPDATE / recipe_ingredient:DELETE,INSERT,SELECT / recipe_note:INSERT,SELECT,UPDATE / recipe_tag:DELETE,INSERT,SELECT,UPDATE / recipe_tag_link:DELETE,INSERT,SELECT / shopping_list:INSERT,SELECT,UPDATE / shopping_memo:SELECT,UPDATE / shopping_tab:INSERT,SELECT,UPDATE / unit:DELETE,INSERT,SELECT,UPDATE',
     coalesce((select string_agg(relname || ':' || privs, ' / ' order by relname) from authed_privs), '(なし)')
   union all
   select 6, 'ポリシーの数(household 1・member 1)',
@@ -215,6 +215,12 @@ select "check", ok, detail from (
       and not has_function_privilege('anon', 'public.set_meal_plan(uuid, uuid[], boolean)', 'EXECUTE')
       and (select count(*) from public.recipe_tag where is_protected) = (select count(*) from public.household),
     (select count(*) from public.recipe where deleted_at is null)::text || ' レシピ'
+  union all
+  select 31, '週次通知: 表2つ・RLS 有効・ポリシー1(宛先は画面から読めない)',
+    (select count(*) from tbl where nspname = 'public' and relname in ('notification_targets', 'notification_log') and relrowsecurity) = 2
+      and (select count(*) from pg_policies where schemaname = 'public' and tablename in ('notification_targets', 'notification_log')) = 1
+      and not has_table_privilege('authenticated', 'public.notification_targets', 'SELECT'),
+    '宛先 ' || (select count(*) from public.notification_targets)::text || ' / 送信ログ ' || (select count(*) from public.notification_log)::text
   union all
   select 18, '世帯ごとの初期マスタの件数(ジャンル10・場所4・単位7)',
     (select count(*) from masters where genres < 10 or locations < 4 or units < 7) = 0,
