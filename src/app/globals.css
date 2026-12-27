@@ -4,7 +4,10 @@
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
 
-/* ライトモードのみ(ADR 0005 決定 2)。iOS が入力欄などを暗くしないようにする。 */
+/* 明るさはアプリの選択で決まる(src/lib/theme.ts、ADR 0016)。iOS の入力欄などの色も、それに合わせる。 */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+}
 :root {
   color-scheme: light;
   /* 上側の安全域(状態バー・切り欠きの下)。E2E が値を差し替えて配線を確かめる(e2e/safe-area.spec.ts) */

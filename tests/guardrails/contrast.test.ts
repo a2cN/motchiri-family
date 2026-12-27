@@ -178,13 +178,13 @@ describe("ゲート: 本番の tokens.css", () => {
     pairs: { fg: string; bg: string; min: number; use: string }[];
   };
 
-  it("1: 一覧の全組と自動の組が、root で pass", () => {
+  it("1: 一覧の全組と自動の組が、ライト(root)とダークで pass", () => {
     const names = Object.keys(parseTokenScopes(css).root);
     const pairs = [...list.pairs];
-    const results = evaluate(css, pairs, { scopes: ["root"] });
-    expect(results.length).toBeGreaterThanOrEqual(list.pairs.length);
+    const results = evaluate(css, pairs, { scopes: ["root", "dark"] });
+    expect(results.length).toBeGreaterThanOrEqual(list.pairs.length * 2);
     expect(derivePairs(names).length).toBeGreaterThan(0);
-    const bad = results.filter((r) => r.status !== "pass").map((r) => `${r.fg}/${r.bg}: ${r.status} ${r.ratio}`);
+    const bad = results.filter((r) => r.status !== "pass").map((r) => `${r.scope} ${r.fg}/${r.bg}: ${r.status} ${r.ratio}`);
     expect(bad).toEqual([]);
   });
 
@@ -198,6 +198,6 @@ describe("ゲート: 本番の tokens.css", () => {
 
   it("3: [data-direction の範囲(モック用)が残っていない", () => {
     expect(css).not.toContain("[data-direction");
-    expect(Object.keys(parseTokenScopes(css))).toEqual(["root"]);
+    expect(Object.keys(parseTokenScopes(css))).toEqual(["root", "dark"]);
   });
 });

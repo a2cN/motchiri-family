@@ -14,12 +14,13 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 const HEX = /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/;
 const VAR = /^var\(\s*--([A-Za-z0-9_-]+)\s*\)$/;
 const ROOT_SELECTOR = /^:root$/;
+const DARK_SELECTOR = /^:root\[data-theme="dark"\]$/;
 const DIRECTION_SELECTOR = /^\[data-direction="([a-z][a-z0-9-]*)"\]$/;
 
 /**
- * tokens.css の最上位の `:root { … }` と `[data-direction="<id>"] { … }` から、
+ * tokens.css の最上位の `:root { … }` と `:root[data-theme="dark"] { … }`、`[data-direction="<id>"] { … }` から、
  * `--<name>: <value>;` を読む。`@theme` など、ほかのブロックは見ない。
- * 戻り値: 範囲の名前(`root`、`direction:<id>`)→ { トークン名 → 値の文字列 }。
+ * 戻り値: 範囲の名前(`root`、`dark`、`direction:<id>`)→ { トークン名 → 値の文字列 }。
  * `direction:<id>` は `root` の上に重ねたもの(書いていない名前は `root` の値)。
  * @param {string} css
  * @returns {Record<string, Record<string, string>>}
@@ -43,6 +44,7 @@ export function parseTokenScopes(css) {
     const body = text.slice(open + 1, j - 1);
     let scope = null;
     if (ROOT_SELECTOR.test(selector)) scope = "root";
+    else if (DARK_SELECTOR.test(selector)) scope = "dark";
     else {
       const m = DIRECTION_SELECTOR.exec(selector);
       if (m) scope = `direction:${m[1]}`;

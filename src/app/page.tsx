@@ -1,5 +1,6 @@
 import { ModuleLink } from "@/components/module-link";
 import { PortalHeader, Main } from "@/components/site-header";
+import { ThemeSwitch } from "@/components/theme-switch";
 import { NextIcon, Pic } from "@/components/stock/icons";
 import { portalModules } from "@/modules/registry";
 
@@ -22,6 +23,7 @@ export default function Home() {
             </li>
           ))}
         </ul>
+        <ThemeSwitch />
       </Main>
     </div>
   );
