@@ -204,6 +204,7 @@ for (const [name, url] of [["買い物リスト", "stock/shopping-list/"], ["在
     await expect(pressed).toBeVisible();
     await expect(pressed).toBeDisabled();
     await expect(card).toBeVisible(); // カードは消えず、その場でボタンだけが替わる
+    await page.screenshot({ path: shotPath(info, `fb-retry-pressed-${url === "stock/" ? "stock" : "shopping-list"}`) });
     await expect(page.getByRole("button", { name: "もう一度" })).toBeEnabled({ timeout: 5_000 });
     const held = Date.now() - started;
     test.info().annotations.push({ type: "F4", description: `${name}: ${held}ms` });
