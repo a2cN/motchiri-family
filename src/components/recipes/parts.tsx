@@ -7,7 +7,6 @@ import { OfflineCard, loadStateBody, notify } from "@/components/stock/bits";
 import { Frame } from "@/components/stock/frame";
 import { DownIcon, MoreIcon, NextIcon, SlidersIcon, type SectionIcon } from "@/components/stock/icons";
 import type { ModuleNav } from "@/components/stock/sections";
-import { useAfterDelay } from "@/components/stock/stock-provider";
 import { Button } from "@/components/ui/button";
 import { addCook, setCookDeleted } from "@/lib/supabase/recipes";
 import { dishEmoji } from "@/modules/recipes/emoji";
@@ -42,11 +41,10 @@ const NAV: ModuleNav = {
 /** 読み込み中・失敗・電波なしをまとめた枠。読めてから中身を出す */
 export function RecipeFrame({ children, ...frame }: Omit<React.ComponentProps<typeof Frame>, "nav" | "children"> & { children: () => React.ReactNode }) {
   const { load, offline, reload } = useRecipes();
-  const slow = useAfterDelay(load === "loading", 1000);
   if (load !== "ready") {
     return (
       <Frame nav={NAV} {...frame} actions={undefined} bar={undefined}>
-        {(load === "error" || slow) && loadStateBody({ load, offline, noun: "レシピ", onRetry: () => void reload(), className: "mt-4" })}
+        {loadStateBody({ load, offline, noun: "レシピ", onRetry: () => void reload(), className: "mt-4", quietMs: 1000 })}
       </Frame>
     );
   }

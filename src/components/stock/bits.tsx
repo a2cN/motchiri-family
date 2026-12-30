@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { Calendar } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -60,10 +60,11 @@ export function EmptyState({ pic, title, children, action }: { pic: string; titl
   );
 }
 
-export function RetryButton({ onClick }: { onClick: () => void }) {
+/** 「もう一度」。pending の間は押せず、文字が「読み込んでいます…」に替わる(OD-stock-feedback-14 A)。幅は min-w-40 のまま変わらない */
+export function RetryButton({ onClick, pending = false }: { onClick: () => void; pending?: boolean }) {
   return (
-    <Button type="button" className="min-w-40" onClick={onClick}>
-      もう一度
+    <Button type="button" className="min-w-40" disabled={pending} aria-busy={pending || undefined} onClick={onClick}>
+      {pending ? "読み込んでいます…" : "もう一度"}
     </Button>
   );
 }
@@ -374,31 +375,75 @@ export function LoadingSkeleton() {
   );
 }
 
-/** 読み込み中・読み込みの失敗の本文(null なら読み込めている)。名詞だけ画面ごとに替える(docs/design/stock-master/ OD-stock-master-02 (1)) */
-export function loadStateBody({
-  load, offline, noun, onRetry, className,
-}: {
+/** 「もう一度」を押してから、押せない状態を保つ最短の時間(OD-stock-feedback-14 A)。失敗が速く返っても、押せたと分かるように */
+export const RETRY_MIN_MS = 500;
+
+/** active になってから ms たったら true。ms が 0 以下なら active のまま */
+function useElapsed(active: boolean, ms: number): boolean {
+  const [elapsed, setElapsed] = useState(false);
+  useEffect(() => {
+    if (!active || ms <= 0) return;
+    const t = setTimeout(() => setElapsed(true), ms);
+    return () => {
+      clearTimeout(t);
+      setElapsed(false);
+    };
+  }, [active, ms]);
+  return active && (ms <= 0 || elapsed);
+}
+
+type LoadStateProps = {
   load: "loading" | "ready" | "error";
   offline: boolean;
   noun: string;
   onRetry: () => void;
   className?: string;
-}): React.ReactNode {
-  if (load === "loading") {
-    return <LoadingSkeleton />;
-  }
-  if (load === "error") {
-    return offline ? (
-      <StateCard title="電波がありません" className={className} action={<RetryButton onClick={onRetry} />}>
-        {noun}を読み込むには電波が要ります。電波のある所で、もう一度お試しください。
-      </StateCard>
-    ) : (
-      <StateCard title="つながりませんでした" className={className} action={<RetryButton onClick={onRetry} />}>
-        通信できなかったため、{noun}を読み込めませんでした。電波のよい場所で、もう一度お試しください。
-      </StateCard>
-    );
-  }
-  return null;
+  /** 最初の読み込みで、この時間までは何も出さない(やること・レシピの「1秒までは出さない」)。既定 0 = すぐ読み込み中の表示 */
+  quietMs?: number;
+};
+
+/**
+ * 読み込み中と読み込みの失敗の本文。読み込み中と失敗で同じ部品のまま入れ替わるので、「もう一度」を押したあとの状態が残る。
+ * 押したら、結果が出るまで(最短 RETRY_MIN_MS)失敗のカードを残したまま、ボタンを押せない「読み込んでいます…」にする(OD-stock-feedback-14 A)。
+ */
+function LoadState({ load, offline, noun, onRetry, className, quietMs = 0 }: LoadStateProps) {
+  const [retrying, setRetrying] = useState(false);
+  const [held, setHeld] = useState(false);
+  useEffect(() => {
+    if (!held) return;
+    const t = setTimeout(() => setHeld(false), RETRY_MIN_MS);
+    return () => clearTimeout(t);
+  }, [held]);
+  // 結果が出て、最短の時間もたったら、押せる状態に戻す
+  if (retrying && !held && load !== "loading") setRetrying(false);
+  const shown = useElapsed(load === "loading" && !retrying, quietMs);
+
+  if (load === "loading" && !retrying) return shown ? <LoadingSkeleton /> : null;
+  const retry = (
+    <RetryButton
+      pending={retrying}
+      onClick={() => {
+        setRetrying(true);
+        setHeld(true);
+        onRetry();
+      }}
+    />
+  );
+  return offline ? (
+    <StateCard title="電波がありません" className={className} action={retry}>
+      {noun}を読み込むには電波が要ります。電波のある所で、もう一度お試しください。
+    </StateCard>
+  ) : (
+    <StateCard title="つながりませんでした" className={className} action={retry}>
+      通信できなかったため、{noun}を読み込めませんでした。電波のよい場所で、もう一度お試しください。
+    </StateCard>
+  );
+}
+
+/** 読み込み中・読み込みの失敗の本文(null なら読み込めている)。名詞だけ画面ごとに替える(docs/design/stock-master/ OD-stock-master-02 (1)) */
+export function loadStateBody(props: LoadStateProps): React.ReactNode {
+  if (props.load === "ready") return null;
+  return <LoadState key="load-state" {...props} />;
 }
 
 /**

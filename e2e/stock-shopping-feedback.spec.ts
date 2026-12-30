@@ -190,6 +190,35 @@ for (const [name, url] of [["買い物リスト", "stock/shopping-list/"], ["買
   });
 }
 
+// ---- F4: 「もう一度」の手応え(OD-stock-feedback-14 A) ----
+for (const [name, url] of [["買い物リスト", "stock/shopping-list/"], ["在庫", "stock/"]] as const) {
+  test(`F4: ${name}で失敗が続くとき、「もう一度」を押すと押せない「読み込んでいます…」になり、最短0.5秒たって失敗のカードに戻る`, async ({ page }, info) => {
+    await loginWith(page, stockWho(info, 1, SUITE));
+    await page.route(new RegExp(`/rest/v1/${FAIL_TABLES}(\\?|$)`), (route) => route.abort("failed"));
+    await page.goto(url);
+    const card = page.getByRole("heading", { name: "つながりませんでした" });
+    await expect(card).toBeVisible({ timeout: 8_000 });
+    const pressed = page.getByRole("button", { name: "読み込んでいます…" });
+    await page.getByRole("button", { name: "もう一度" }).click();
+    const started = Date.now();
+    await expect(pressed).toBeVisible();
+    await expect(pressed).toBeDisabled();
+    await expect(card).toBeVisible(); // カードは消えず、その場でボタンだけが替わる
+    await expect(page.getByRole("button", { name: "もう一度" })).toBeEnabled({ timeout: 5_000 });
+    const held = Date.now() - started;
+    test.info().annotations.push({ type: "F4", description: `${name}: ${held}ms` });
+    expect(held).toBeGreaterThanOrEqual(450);
+    await expect(card).toBeVisible();
+    // 通信が戻れば、押して読み込める
+    await page.unrouteAll({ behavior: "ignoreErrors" });
+    await page
+      .getByRole("button", { name: "もう一度" })
+      .click({ timeout: 3_000 })
+      .catch(() => undefined);
+    await expect(card).toHaveCount(0, wait);
+  });
+}
+
 // ---- F8: 通信の失敗のあと約3秒で送り直す ----
 test("F8: チェックの送信が通信の失敗で落ちても、約3秒で送り直され、DB に届く(ボタンは要らない)", async ({ page }, info) => {
   const h = stockHousehold(info, SUITE);

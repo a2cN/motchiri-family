@@ -8,7 +8,6 @@ import { DateField, Field, MSG_OFFLINE, NativeSelect, OfflineCard, loadStateBody
 import { Frame } from "@/components/stock/frame";
 import { ChoreIcon, NoteIcon } from "@/components/stock/icons";
 import type { ModuleNav } from "@/components/stock/sections";
-import { useAfterDelay } from "@/components/stock/stock-provider";
 import { INTERVAL_UNITS, parseIntervalCount } from "@/modules/chores/chores";
 import { choresHref, notesHref } from "@/modules/chores/routes";
 import type { Interval, IntervalUnit } from "@/modules/chores/types";
@@ -29,13 +28,12 @@ const CHORE_NAV: ModuleNav = {
 export function ChoreFrame({ children, noun, ...props }: Omit<React.ComponentProps<typeof Frame>, "nav" | "active"> & { active: "chores" | "notes"; noun: "やること" | "覚書" }) {
   const { store, snapshot } = useChores();
   const { load, offline } = snapshot;
-  const slow = useAfterDelay(load === "loading", 1000);
-  const body = load === "loading" && !slow ? null : (loadStateBody({ load, offline, noun, onRetry: () => store.reload(), className: "mt-4" }) ?? (
+  const body = loadStateBody({ load, offline, noun, onRetry: () => store.reload(), className: "mt-4", quietMs: 1000 }) ?? (
     <>
       {offline && <OfflineCard subject={noun} className="mt-4" />}
       {children}
     </>
-  ));
+  );
   return (
     <Frame nav={CHORE_NAV} {...props} actions={load === "ready" ? props.actions : undefined}>
       {body}
