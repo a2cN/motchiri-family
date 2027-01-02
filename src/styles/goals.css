@@ -20,6 +20,14 @@
   }
 }
 
+/* 凡例の四角(14px に check の角は丸すぎる) */
+@utility goal-swatch {
+  width: 0.875rem;
+  height: 0.875rem;
+  border: 1px solid var(--border);
+  border-radius: calc(var(--check-radius) - 2px);
+}
+
 /* 押したときの演出(AC-15・20) */
 @utility goal-fx {
   position: fixed;

@@ -1,6 +1,6 @@
 "use client";
 
-import { useLayoutEffect, useRef, useSyncExternalStore } from "react";
+import { useSyncExternalStore } from "react";
 import { notify } from "@/components/stock/bits";
 import { addLog, claimCelebration, setLogDeleted, setLogMemo } from "@/lib/supabase/goals";
 import { isFuture, judgeChange, monthOf, shouldCelebrate, targetFor } from "@/modules/goals/logic";
@@ -21,32 +21,32 @@ export const useSize = () => useSyncExternalStore(subscribe, size, () => "ph" as
 /** 記録を足す・消す・戻す。終わった月の結果が変われば知らせ、初めて目標に届けばお祝いを出す */
 export function useRecords() {
   const goals = useGoals();
-  const { householdId, calendar, data, today, act, setNotice, setParty } = goals;
-  // 続けて押したときに、前の分を入れた合計で数える
-  const latest = useRef(data);
-  useLayoutEffect(() => {
-    latest.current = data;
-  }, [data]);
-
-  const judge = (day: string, delta: number) => (calendar ? judgeChange(progressOf(latest.current, calendar, today), monthOf(day), delta) : null);
+  const { householdId, calendar, today, act, latest, addNotice, setParty } = goals;
+  const judge = (day: string, delta: number) => {
+    if (!calendar) return null;
+    const month = monthOf(day);
+    const change = judgeChange(progressOf(latest(), calendar, today), month, delta);
+    return change && { calendarId: calendar.id, month, ...change };
+  };
 
   const press = async (stamp: Stamp, day: string) => {
     if (!calendar || isFuture(day, today)) return;
     const id = crypto.randomUUID();
     const month = monthOf(day);
-    const progress = progressOf(latest.current, calendar, today);
+    const progress = progressOf(latest(), calendar, today);
     const notice = judge(day, stamp.points);
     const totalAfter = (progress.totals[month] ?? 0) + stamp.points;
     const target = targetFor(progress.targets, month);
     const log: Log = { id, stampId: stamp.id, day, points: stamp.points, memo: "" };
     const ok = await act({
+      queue: id,
       run: () => addLog(householdId, calendar.id, id, stamp.id, day),
       patch: { key: logKey(calendar.id, month), apply: (l) => (l.some((x) => x.id === id) ? l : [...l, log]) },
     });
     if (!ok) return;
-    if (notice) setNotice(notice);
+    if (notice) addNotice(notice);
     if (shouldCelebrate({ month, now: progress.now, points: stamp.points, totalAfter, target, celebrated: calendar.celebratedMonth }) && (await claimCelebration(calendar.id, month))) {
-      setParty({ total: totalAfter, target });
+      setParty({ calendarId: calendar.id, total: totalAfter, target });
     }
   };
 
@@ -54,13 +54,14 @@ export function useRecords() {
     if (!calendar) return false;
     const notice = judge(log.day, deleted ? -log.points : log.points);
     const ok = await act({
+      queue: log.id,
       run: () => setLogDeleted(log.id, deleted),
       patch: {
         key: logKey(calendar.id, monthOf(log.day)),
         apply: (l) => (deleted ? l.filter((x) => x.id !== log.id) : l.some((x) => x.id === log.id) ? l : [...l, log]),
       },
     });
-    if (ok && notice) setNotice(notice);
+    if (ok && notice) addNotice(notice);
     return ok;
   };
 
@@ -71,6 +72,7 @@ export function useRecords() {
   const memo = (log: Log, text: string) => {
     if (!calendar || text === log.memo) return;
     void act({
+      queue: log.id,
       run: () => setLogMemo(log.id, text),
       patch: { key: logKey(calendar.id, monthOf(log.day)), apply: (l) => l.map((x) => (x.id === log.id ? { ...x, memo: text } : x)) },
     });

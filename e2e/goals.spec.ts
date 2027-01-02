@@ -68,6 +68,13 @@ async function checkScreen(page: Page) {
   expect(await findSmallTapTargets(page)).toEqual([]);
   expect(await findSmallInputs(page)).toEqual([]);
 }
+/** 一番下まで送った範囲でも、はみ出しと小さいタップ先が無い */
+async function checkScrolled(page: Page, info: TestInfo, name: string) {
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  await checkScreen(page);
+  await page.screenshot({ path: shotPath(info, name) });
+  await page.evaluate(() => window.scrollTo(0, 0));
+}
 async function openMenu(page: Page, item: "カレンダーの設定" | "過去のカレンダー") {
   await page.getByRole("button", { name: "その他" }).click();
   await page.getByRole("menuitem", { name: item }).click();
@@ -90,6 +97,7 @@ test("トップから開き、ひな形と空のカレンダーを作る(AC-01�
   await expect(page.getByLabel("月の目標")).toHaveValue("150");
   await checkScreen(page);
   await page.screenshot({ path: shotPath(info, "goals-new") });
+  await checkScrolled(page, info, "goals-new-scrolled");
   await page.getByRole("button", { name: "カレンダーを作る" }).click();
   await title(page, "健康");
   await expect(page.getByText("/ 150点")).toBeVisible();
@@ -222,6 +230,12 @@ test("終わった月の結果が変わると知らせ、閉じるまで残る(A
   await expect(notice).toHaveCount(0);
   await stamp(page, "ランニング").click();
   await expect(notice).toContainText(`${monthName(PREV, NOW)}が達成に変わりました`);
+  // 消した行が画面から無くなったあとの「元に戻す」でも、知らせが直る
+  await logRows(page).first().getByRole("button").click();
+  await page.getByRole("button", { name: "この記録を消す" }).click();
+  await expect(notice).toContainText(`${monthName(PREV, NOW)}が未達成に変わりました`);
+  await page.getByRole("button", { name: "元に戻す" }).click();
+  await expect(notice).toContainText(`${monthName(PREV, NOW)}が達成に変わりました`);
   await expect(dialog(page)).toHaveCount(0);
   await expect.poll(() => liveLogs(id)).toBe(2);
 });
@@ -233,6 +247,7 @@ test("スタンプを変えても過去の点は変わらず、消しても記�
   await expect(page.getByLabel("名前")).toHaveValue("健康");
   await checkScreen(page);
   await page.screenshot({ path: shotPath(info, "goals-settings"), fullPage: true });
+  await checkScrolled(page, info, "goals-settings-scrolled");
   await page.getByRole("link", { name: /ウォーキング/ }).click();
   await page.getByLabel("名前").fill("散歩");
   await page.getByRole("button", { name: "🛌", exact: true }).click();
@@ -242,6 +257,7 @@ test("スタンプを変えても過去の点は変わらず、消しても記�
   await page.getByLabel("点の大きさ").fill("50");
   await checkScreen(page);
   await page.screenshot({ path: shotPath(info, "goals-stamp"), fullPage: true });
+  await checkScrolled(page, info, "goals-stamp-scrolled");
   await page.getByRole("button", { name: "保存する" }).click();
   await page.getByRole("link", { name: /散歩/ }).click();
   await page.getByRole("button", { name: "このスタンプを削除" }).click();
@@ -292,6 +308,7 @@ test("しまう・戻す・削除(AC-16)", async ({ page }, info) => {
   await expect(page.getByText("記録 1件")).toBeVisible();
   await checkScreen(page);
   await page.screenshot({ path: shotPath(info, "goals-past") });
+  await checkScrolled(page, info, "goals-past-scrolled");
   await page.getByRole("button", { name: "戻す" }).click();
   await expect(page.getByText("過去のカレンダーはありません。")).toBeVisible();
   await page.goto("goals/");
@@ -329,7 +346,7 @@ test("多い日の省き方と、画面の見た目(AC-17・19)", async ({ page 
   await page.screenshot({ path: shotPath(info, "goals-month") });
   await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
   await page.screenshot({ path: shotPath(info, "goals-month-scrolled") });
-  expect(await findHorizontalOverflow(page)).toBeNull();
+  await checkScreen(page);
   if (page.viewportSize()!.width < 1024) {
     await page.evaluate(() => window.scrollTo(0, 0));
     await page.getByRole("button", { name: /カレンダーを切り替える/ }).click();
@@ -340,4 +357,32 @@ test("多い日の省き方と、画面の見た目(AC-17・19)", async ({ page 
   }
   await page.evaluate(() => (document.documentElement.dataset.theme = "dark"));
   await page.screenshot({ path: shotPath(info, "goals-month-dark") });
+});
+
+test("読み込みの遅いときに続けて押しても、取りこぼさない。保存中に消しても戻らない(AC-14・22)", async ({ page }, info) => {
+  const id = seedCalendar(info, { name: "健康", target: 50, monthsAgo: 1, logs: [[`${PREV}-10`, RUN]] });
+  await open(page, info);
+  await expect(page.getByText("連続達成 0カ月")).toBeVisible();
+  // 前の月の記録の読み込みと、記録の保存を遅らせる
+  await page.route("**/rest/v1/stamp_log**", async (route) => {
+    // 消す・戻す(PATCH)は遅らせない(足す要求より先に届きうる形にする)
+    if (route.request().method() !== "PATCH") await new Promise((r) => setTimeout(r, 1500));
+    await route.continue();
+  });
+  await page.getByRole("button", { name: "前の月" }).click();
+  await openDay(page, `${PREV}-10`);
+  // 15 + 25 = 40 はまだ未達成。2回目の +15 で届く
+  await stamp(page, "ジム").click();
+  await stamp(page, "ランニング").click();
+  await expect(logRows(page)).toHaveCount(3);
+  await expect(page.getByRole("status").filter({ hasText: "達成に変わりました" })).toBeVisible();
+  // 保存が届く前に消す
+  await stamp(page, "ウォーキング").click();
+  await expect(logRows(page)).toHaveCount(4);
+  await logRows(page).last().getByRole("button").click();
+  await page.getByRole("button", { name: "この記録を消す" }).click();
+  await expect(logRows(page)).toHaveCount(3);
+  await page.waitForTimeout(4000);
+  expect(liveLogs(id)).toBe(3);
+  await expect(logRows(page)).toHaveCount(3);
 });

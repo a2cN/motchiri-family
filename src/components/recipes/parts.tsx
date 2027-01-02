@@ -8,7 +8,7 @@ import { DownIcon, MoreIcon, NextIcon, SlidersIcon, type SectionIcon } from "@/c
 import type { ModuleNav } from "@/components/stock/sections";
 import { useAfterDelay } from "@/components/stock/stock-provider";
 import { Button } from "@/components/ui/button";
-import { Sheet } from "@/components/ui/sheet";
+import { BottomSheet as Sheet } from "@/components/ui/bottom-sheet";
 import { addCook, setCookDeleted } from "@/lib/supabase/recipes";
 import { dishEmoji } from "@/modules/recipes/emoji";
 import type { CookStat } from "@/modules/recipes/logic";

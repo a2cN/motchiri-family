@@ -2,7 +2,7 @@
 --  1 作成の関数 / 2 記録の点と日付(AC-07・08・10)/ 3 月の目標(AC-10・12)/ 4 月の合計の view / 5 もう一人は読むだけ(AC-04)/ 6 別の世帯(AC-05)/ 7 削除
 -- 世帯 A に A1・A2、世帯 B に B1。メールは example.com の架空のもの。最後に rollback。
 begin;
-select plan(28);
+select plan(29);
 
 insert into auth.users (id, email) values
   ('a1000000-0000-4000-8000-000000000001', 'a1@example.com'),
@@ -53,6 +53,14 @@ select throws_ok($$ select public.set_goal_target('a1000000-0000-4000-8000-00000
 select throws_ok($$ select public.set_goal_target('a1000000-0000-4000-8000-0000000000c1', 0) $$, '23514', null, '目標は 1 から');
 select throws_ok($$ insert into public.monthly_target (household_id, calendar_id, month, points) values ('aaaaaaaa-0000-4000-8000-00000000000a', 'a1000000-0000-4000-8000-0000000000c1', (pg_temp.this_month() - interval '1 month')::date, 1) $$,
   '23514', null, '過去の月の目標は書けない');
+
+reset role;
+update public.monthly_target set month = (pg_temp.this_month() - interval '1 month')::date;
+set local role authenticated;
+select throws_ok($$ update public.monthly_target set month = pg_temp.this_month() $$, '23514', null, '過去の月の行を今月へ動かせない');
+reset role;
+update public.monthly_target set month = pg_temp.this_month();
+set local role authenticated;
 
 -- ---- 4 月の合計 ----
 select pg_temp.press('飲酒', pg_temp.today());

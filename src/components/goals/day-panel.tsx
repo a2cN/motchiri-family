@@ -14,15 +14,19 @@ import { progressOf, useGoals } from "./provider";
 
 /** 終わった月の結果が変わった知らせ。閉じるまで残す(AC-21) */
 export function NoticeCard() {
-  const { notice, setNotice } = useGoals();
-  if (!notice) return null;
+  const { notices, dismissNotice } = useGoals();
+  if (notices.length === 0) return null;
   return (
-    <div role="status" className="sticky top-0 z-10 mt-1 mb-2.5 flex min-h-14 items-center gap-2 rounded-field bg-secondary py-2 pr-1 pl-3.5">
-      <div className="min-w-0 flex-1">
-        <b className="block type-section">{notice.title}</b>
-        <small className="block text-xs text-muted-foreground">{notice.detail}</small>
-      </div>
-      <Button type="button" variant="ghost" size="icon" aria-label="知らせを閉じる" onClick={() => setNotice(null)}>×</Button>
+    <div className="sticky top-0 z-10">
+      {notices.map((n) => (
+        <div key={n.month} role="status" className="mt-1 mb-2.5 flex min-h-14 items-center gap-2 rounded-field bg-secondary py-2 pr-1 pl-3.5">
+          <div className="min-w-0 flex-1">
+            <b className="block type-section">{n.title}</b>
+            <small className="block text-xs text-muted-foreground">{n.detail}</small>
+          </div>
+          <Button type="button" variant="ghost" size="icon" aria-label="知らせを閉じる" onClick={() => dismissNotice(n)}>×</Button>
+        </div>
+      ))}
     </div>
   );
 }
@@ -44,7 +48,7 @@ function StampName({ name }: { name: string }) {
   );
 }
 
-function StampPad({ stamps, onPress }: { stamps: Stamp[]; onPress: (s: Stamp, at: Element) => void }) {
+function StampPad({ stamps, disabled, onPress }: { stamps: Stamp[]; disabled: boolean; onPress: (s: Stamp, at: Element) => void }) {
   if (stamps.length === 0) return <p className="py-2.5 text-sm text-muted-foreground">スタンプがありません。⋯ の「カレンダーの設定」で足せます。</p>;
   return (
     <>
@@ -60,7 +64,8 @@ function StampPad({ stamps, onPress }: { stamps: Stamp[]; onPress: (s: Stamp, at
                     key={s.id}
                     type="button"
                     aria-label={`${s.name} ${signed(s.points)}`}
-                    onClick={(e) => onPress(s, e.currentTarget)}
+                    aria-disabled={disabled || undefined}
+                    onClick={(e) => !disabled && onPress(s, e.currentTarget)}
                     className="flex min-h-20.5 min-w-0 flex-col items-center rounded-lg bg-muted px-1 py-1.5 text-center text-xs leading-tight outline-none select-none focus-visible:outline-2 focus-visible:outline-ring active:scale-95"
                   >
                     <span aria-hidden="true" className="leading-tight" style={{ fontSize: 25 }}>{s.emoji}</span>
@@ -116,7 +121,7 @@ function LogRow({ log, stamp, own, open, onToggle }: { log: Log; stamp: Stamp | 
 
 /** その日の面。month = 見出しの右に月の合計も出す(スマホの下から出る面) */
 export function DayPanel({ calendar, month: withMonth = false }: { calendar: Calendar; month?: boolean }) {
-  const { data, today, day, setDay, userId } = useGoals();
+  const { data, today, day, setDay, userId, logsReady } = useGoals();
   const { press } = useRecords();
   const { burst, layer } = useBurst();
   const [open, setOpen] = useState<string | null>(null);
@@ -148,6 +153,7 @@ export function DayPanel({ calendar, month: withMonth = false }: { calendar: Cal
       {own && (
         <StampPad
           stamps={stamps.filter((s) => !s.deleted)}
+          disabled={!logsReady}
           onPress={(s, at) => {
             burst(s, at);
             void press(s, day);
@@ -155,7 +161,9 @@ export function DayPanel({ calendar, month: withMonth = false }: { calendar: Cal
         />
       )}
       <h4 className="mx-0.5 mt-2.5 mb-1.5 type-note font-strong text-muted-foreground">この日の記録</h4>
-      {logs.length === 0 ? (
+      {!logsReady ? (
+        <p className="py-2.5 text-sm text-muted-foreground">読み込んでいます…</p>
+      ) : logs.length === 0 ? (
         <p className="py-2.5 text-sm text-muted-foreground">まだありません。</p>
       ) : (
         <ul aria-label="この日の記録">

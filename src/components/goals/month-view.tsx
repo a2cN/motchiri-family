@@ -108,8 +108,8 @@ export function MonthView({ calendar, cap, pressed, onDay }: { calendar: Calenda
         })}
       </div>
       <div className="m-2 flex gap-4 text-xs text-muted-foreground">
-        <span className="flex items-center gap-1.5"><i className="size-3.5 border border-border bg-secondary" style={{ borderRadius: 4 }} />プラスの日</span>
-        <span className="flex items-center gap-1.5"><i className="size-3.5 border border-border bg-muted" style={{ borderRadius: 4 }} />マイナスの日</span>
+        <span className="flex items-center gap-1.5"><i className="goal-swatch bg-secondary" />プラスの日</span>
+        <span className="flex items-center gap-1.5"><i className="goal-swatch bg-muted" />マイナスの日</span>
       </div>
     </div>
   );

@@ -7,7 +7,7 @@ import { useState } from "react";
 import { ActionMenu } from "@/components/stock/action-menu";
 import { DownIcon, NextIcon, PlusIcon } from "@/components/stock/icons";
 import { Button, buttonVariants } from "@/components/ui/button";
-import { Sheet } from "@/components/ui/sheet";
+import { BottomSheet } from "@/components/ui/bottom-sheet";
 import { totalText } from "@/modules/goals/logic";
 import type { Calendar } from "@/modules/goals/types";
 import { cn } from "cn";
@@ -158,7 +158,7 @@ export function CalendarScreen() {
           {!(phone && sheet === "day") && <PartyDialog />}
         </>
       )}
-      <Sheet title="カレンダー" open={sheet === "switch"} onClose={() => setSheet(null)}>
+      <BottomSheet title="カレンダー" open={sheet === "switch"} onClose={() => setSheet(null)}>
         <h3 className={LABEL}>自分のカレンダー</h3>
         <CalendarRows own current={calendar?.id} onPick={pick} />
         <Link href={HREF.new} className={cn(ROW, "text-accent-strong")}>
@@ -171,7 +171,7 @@ export function CalendarScreen() {
             <CalendarRows own={false} current={calendar?.id} onPick={pick} />
           </>
         )}
-      </Sheet>
+      </BottomSheet>
     </GoalsFrame>
   );
 }

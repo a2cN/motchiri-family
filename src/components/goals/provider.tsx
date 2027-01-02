@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useAuth } from "@/components/auth/auth-context";
 import { MSG_OFFLINE, notify } from "@/components/stock/bits";
 import { StockToaster } from "@/components/stock/frame";
@@ -21,10 +21,12 @@ export type Act = {
   run: () => Promise<boolean>;
   /** 保存を待たずに記録の見た目を変える。失敗したら元に戻る。2回当てても同じ結果にする */
   patch?: { key: string; apply: Patch };
+  /** 同じ queue の操作は、押した順に送る(足す前に消す要求が届かないように) */
+  queue?: string;
   onFail?: (message: string) => void;
 };
-export type Notice = { title: string; detail: string };
-export type Party = { total: number; target: number };
+export type Notice = { calendarId: string; month: string; title: string; detail: string };
+export type Party = { calendarId: string; total: number; target: number };
 
 type Value = {
   householdId: string;
@@ -41,8 +43,15 @@ type Value = {
   /** 選んでいる日。表示する月はこの日の月 */
   day: string;
   setDay: (day: string) => void;
-  notice: Notice | null;
-  setNotice: (n: Notice | null) => void;
+  /** 表示中のカレンダーの知らせ。閉じるまで残る(AC-21) */
+  notices: Notice[];
+  /** 同じカレンダーの同じ月の知らせは、新しいものに替える */
+  addNotice: (n: Notice) => void;
+  dismissNotice: (n: Notice) => void;
+  /** 今の時点のデータ。画面から消えた行の「元に戻す」も、古いデータで判定しないように */
+  latest: () => GoalData;
+  /** 表示中の月の記録を読み終えたか。読み終えるまで押せない(合計が分からないまま判定しない) */
+  logsReady: boolean;
   party: Party | null;
   setParty: (p: Party | null) => void;
 };
@@ -81,9 +90,10 @@ export function GoalsProvider({ children }: { children: React.ReactNode }) {
   const [patches, setPatches] = useState<{ key: string; apply: Patch }[]>([]);
   const [load, setLoad] = useState<Value["load"]>("loading");
   const [offline, setOffline] = useState(false);
-  const [notice, setNotice] = useState<Notice | null>(null);
+  const [allNotices, setNotices] = useState<Notice[]>([]);
   const [party, setParty] = useState<Party | null>(null);
   const seq = useRef(0);
+  const running = useRef(new Map<string, Promise<boolean>>());
 
   // 読んだ記録がある月は、view の合計ではなく手元の記録で合計を出す(押した分がすぐ出る)
   const calendarId = pickCalendar(server.calendars, userId, picked ?? stored);
@@ -97,6 +107,16 @@ export function GoalsProvider({ children }: { children: React.ReactNode }) {
     const total = { total: logs.reduce((n, l) => n + l.points, 0), records: logs.length };
     return { ...server, logs: { ...server.logs, [key]: logs }, totals: { ...server.totals, [calendarId]: { ...server.totals[calendarId], [month]: total } } };
   }, [server, patches, key, calendarId, month]);
+
+  const current = useRef(data);
+  useLayoutEffect(() => {
+    current.current = data;
+  }, [data]);
+  const latest = useCallback(() => current.current, []);
+  const logsReady = key !== null && server.logs[key] !== undefined;
+  const notices = useMemo(() => allNotices.filter((n) => n.calendarId === calendarId), [allNotices, calendarId]);
+  const addNotice = useCallback((n: Notice) => setNotices((all) => [...all.filter((x) => x.calendarId !== n.calendarId || x.month !== n.month), n]), []);
+  const dismissNotice = useCallback((n: Notice) => setNotices((all) => all.filter((x) => x !== n)), []);
 
   const view = useRef<LogView | null>(null);
   const reload = useCallback(async () => {
@@ -147,7 +167,6 @@ export function GoalsProvider({ children }: { children: React.ReactNode }) {
     window.localStorage.setItem(LAST, id);
     setPicked(id);
     setDay(null);
-    setNotice(null);
   }, []);
   // 開いたカレンダーを覚える
   useEffect(() => {
@@ -155,13 +174,17 @@ export function GoalsProvider({ children }: { children: React.ReactNode }) {
   }, [calendarId]);
 
   const act = useCallback(
-    async ({ run, patch, onFail = notify }: Act) => {
+    async ({ run, patch, queue, onFail = notify }: Act) => {
       if (!navigator.onLine) {
         onFail(MSG_OFFLINE);
         return false;
       }
       if (patch) setPatches((p) => [...p, patch]);
-      const ok = await run();
+      const before = queue ? running.current.get(queue) : undefined;
+      const sent = before ? before.then(run) : run();
+      if (queue) running.current.set(queue, sent);
+      const ok = await sent;
+      if (queue && running.current.get(queue) === sent) running.current.delete(queue);
       if (!ok) onFail(FAILED);
       else if (patch) setServer((s) => (s.logs[patch.key] ? { ...s, logs: { ...s.logs, [patch.key]: patch.apply(s.logs[patch.key]) } } : s));
       if (patch) setPatches((p) => p.filter((x) => x !== patch));
@@ -173,8 +196,8 @@ export function GoalsProvider({ children }: { children: React.ReactNode }) {
 
   const calendar = data.calendars.find((c) => c.id === calendarId) ?? null;
   const value = useMemo(
-    () => ({ householdId, userId, today, data, load, offline, reload, act, calendar, select, day, setDay, notice, setNotice, party, setParty }),
-    [householdId, userId, today, data, load, offline, reload, act, calendar, select, day, notice, party],
+    () => ({ householdId, userId, today, data, load, offline, reload, act, calendar, select, day, setDay, notices, addNotice, dismissNotice, latest, logsReady, party, setParty }),
+    [householdId, userId, today, data, load, offline, reload, act, calendar, select, day, notices, addNotice, dismissNotice, latest, logsReady, party],
   );
   return (
     <Context.Provider value={value}>

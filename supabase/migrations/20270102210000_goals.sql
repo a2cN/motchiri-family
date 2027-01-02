@@ -119,11 +119,15 @@ end;
 $$;
 create trigger stamp_log_guard before insert or update on public.stamp_log for each row execute function private.stamp_log_guard();
 
--- 目標: 端末から書けるのは今月の行だけ(過去の月の判定を動かさない)。
+-- 目標: 端末から書けるのは今月の行だけ(過去の月の判定を動かさない)。過去の行を今月へ付け替えるのも断る。
 create function private.monthly_target_guard() returns trigger
 language plpgsql set search_path = '' as $$
 begin
-  if current_user = 'authenticated' and new.month <> date_trunc('month', now() at time zone 'Asia/Tokyo')::date then
+  if current_user <> 'authenticated' then
+    return new;
+  end if;
+  if new.month <> date_trunc('month', now() at time zone 'Asia/Tokyo')::date
+    or (tg_op = 'UPDATE' and (old.month, old.calendar_id) is distinct from (new.month, new.calendar_id)) then
     raise exception 'monthly_target_not_current' using errcode = '23514';
   end if;
   return new;

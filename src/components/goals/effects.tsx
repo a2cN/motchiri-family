@@ -44,7 +44,9 @@ export function useBurst() {
 
 // ---- お祝い(今月初めて目標に届いたときの1回) ----
 export function PartyDialog() {
-  const { party, setParty } = useGoals();
+  const { party: pending, setParty, calendar } = useGoals();
+  // 押したカレンダーを見ているときだけ出す
+  const party = pending && pending.calendarId === calendar?.id ? pending : null;
   return (
     <Dialog.Root open={party !== null} onOpenChange={(o) => !o && setParty(null)}>
       <Dialog.Portal>
