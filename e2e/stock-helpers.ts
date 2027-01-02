@@ -18,7 +18,7 @@ export const FIXED_NOW = new Date("2026-10-23T12:00:00+09:00"); // 金曜。期�
  * "layout"(stock-layout.spec.ts。LY)、"lists"(stock-lists.spec.ts。T1・T2)、"route"(stock-route.spec.ts。R1・R2)、
  * "chores"(chores.spec.ts。C1・C2)、"cshots"(chores-screens.spec.ts。CS)、"recipes"(recipes.spec.ts。V1・V2)
  */
-export type Suite = "main" | "shots" | "master" | "mshots" | "supply" | "sshots" | "shopping" | "lshots" | "sync" | "offline" | "feedback" | "safe" | "layout" | "lists" | "route" | "chores" | "cshots" | "recipes";
+export type Suite = "main" | "shots" | "master" | "mshots" | "supply" | "sshots" | "shopping" | "lshots" | "sync" | "offline" | "feedback" | "safe" | "layout" | "lists" | "route" | "chores" | "cshots" | "recipes" | "goals";
 
 const SUITE_KEYS: Record<Suite, { household: string; email: (n: 1 | 2) => string }> = {
   main: { household: "HOUSEHOLD_ID", email: (n) => `S${n}_EMAIL` },
@@ -39,6 +39,7 @@ const SUITE_KEYS: Record<Suite, { household: string; email: (n: 1 | 2) => string
   chores: { household: "CHORES_HOUSEHOLD_ID", email: (n) => `C${n}_EMAIL` },
   cshots: { household: "CSHOTS_HOUSEHOLD_ID", email: () => "CS_EMAIL" },
   recipes: { household: "RECIPES_HOUSEHOLD_ID", email: (n) => `V${n}_EMAIL` },
+  goals: { household: "GOALS_HOUSEHOLD_ID", email: (n) => `G${n}_EMAIL` },
 };
 
 export function stockWho(info: TestInfo, n: 1 | 2, suite: Suite = "main") {

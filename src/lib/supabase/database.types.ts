@@ -77,6 +77,26 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"goal_calendar": {
+                  Row: {
+                    "archived_at": string | null,"celebrated_month": string | null,"created_at": string,"household_id": string,"id": string,"name": string,"owner_id": string,"updated_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "archived_at"?: string | null,"celebrated_month"?: string | null,"created_at"?: string,"household_id": string,"id"?: string,"name": string,"owner_id"?: string,"updated_at"?: string
+                  }
+                  Update: {
+                    "archived_at"?: string | null,"celebrated_month"?: string | null,"created_at"?: string,"household_id"?: string,"id"?: string,"name"?: string,"owner_id"?: string,"updated_at"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "goal_calendar_household_id_fkey"
+      columns: ["household_id"]
+isOneToOne: false
+      referencedRelation: "household"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"household": {
                   Row: {
                     "created_at": string,"id": string
@@ -221,6 +241,32 @@ isOneToOne: true
                   Relationships: [
                     {
       foreignKeyName: "member_household_id_fkey"
+      columns: ["household_id"]
+isOneToOne: false
+      referencedRelation: "household"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"monthly_target": {
+                  Row: {
+                    "calendar_id": string,"created_at": string,"household_id": string,"month": string,"owner_id": string,"points": number,"updated_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "calendar_id": string,"created_at"?: string,"household_id": string,"month": string,"owner_id"?: string,"points": number,"updated_at"?: string
+                  }
+                  Update: {
+                    "calendar_id"?: string,"created_at"?: string,"household_id"?: string,"month"?: string,"owner_id"?: string,"points"?: number,"updated_at"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "monthly_target_household_id_calendar_id_owner_id_fkey"
+      columns: ["household_id","calendar_id","owner_id"]
+isOneToOne: false
+      referencedRelation: "goal_calendar"
+      referencedColumns: ["household_id","id","owner_id"]
+    },{
+      foreignKeyName: "monthly_target_household_id_fkey"
       columns: ["household_id"]
 isOneToOne: false
       referencedRelation: "household"
@@ -573,6 +619,64 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"stamp": {
+                  Row: {
+                    "calendar_id": string,"created_at": string,"deleted_at": string | null,"emoji": string,"household_id": string,"id": string,"name": string,"owner_id": string,"points": number,"updated_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "calendar_id": string,"created_at"?: string,"deleted_at"?: string | null,"emoji": string,"household_id": string,"id"?: string,"name": string,"owner_id"?: string,"points": number,"updated_at"?: string
+                  }
+                  Update: {
+                    "calendar_id"?: string,"created_at"?: string,"deleted_at"?: string | null,"emoji"?: string,"household_id"?: string,"id"?: string,"name"?: string,"owner_id"?: string,"points"?: number,"updated_at"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "stamp_household_id_calendar_id_owner_id_fkey"
+      columns: ["household_id","calendar_id","owner_id"]
+isOneToOne: false
+      referencedRelation: "goal_calendar"
+      referencedColumns: ["household_id","id","owner_id"]
+    },{
+      foreignKeyName: "stamp_household_id_fkey"
+      columns: ["household_id"]
+isOneToOne: false
+      referencedRelation: "household"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"stamp_log": {
+                  Row: {
+                    "calendar_id": string,"created_at": string,"deleted_at": string | null,"household_id": string,"id": string,"logged_on": string,"memo": string,"owner_id": string,"points": number,"stamp_id": string,"updated_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "calendar_id": string,"created_at"?: string,"deleted_at"?: string | null,"household_id": string,"id"?: string,"logged_on": string,"memo"?: string,"owner_id"?: string,"points": number,"stamp_id": string,"updated_at"?: string
+                  }
+                  Update: {
+                    "calendar_id"?: string,"created_at"?: string,"deleted_at"?: string | null,"household_id"?: string,"id"?: string,"logged_on"?: string,"memo"?: string,"owner_id"?: string,"points"?: number,"stamp_id"?: string,"updated_at"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "stamp_log_household_id_calendar_id_owner_id_fkey"
+      columns: ["household_id","calendar_id","owner_id"]
+isOneToOne: false
+      referencedRelation: "goal_calendar"
+      referencedColumns: ["household_id","id","owner_id"]
+    },{
+      foreignKeyName: "stamp_log_household_id_fkey"
+      columns: ["household_id"]
+isOneToOne: false
+      referencedRelation: "household"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "stamp_log_household_id_stamp_id_calendar_id_fkey"
+      columns: ["household_id","stamp_id","calendar_id"]
+isOneToOne: false
+      referencedRelation: "stamp"
+      referencedColumns: ["household_id","id","calendar_id"]
+    }
+                  ]
                 },"unit": {
                   Row: {
                     "created_at": string,"household_id": string,"id": string,"is_countable": boolean,"name": string,"sort_order": number,"updated_at": string
@@ -596,11 +700,31 @@ isOneToOne: false
                 }
           }
           Views: {
-            [_ in never]: never
+            "goal_month_total": {
+                  Row: {
+                    "calendar_id": string,"household_id": string,"month": string | null,"records": number,"total": number | null
+                  }
+                  ComputedFields: never
+                  Relationships: [
+                    {
+      foreignKeyName: "stamp_log_household_id_fkey"
+      columns: ["household_id"]
+isOneToOne: false
+      referencedRelation: "household"
+      referencedColumns: ["id"]
+    }
+                  ]
+                }
           }
           Functions: {
-            "save_recipe":
+            "create_goal_calendar":
+{ Args: { "p_household_id": string,"p_id": string,"p_name": string,"p_stamps": Json,"p_target": number }; Returns: undefined
+                           },
+"save_recipe":
 { Args: { "p_household_id": string,"p_id": string,"p_ingredients": Json,"p_recipe": Json,"p_tag_ids": (string)[] }; Returns: undefined
+                           },
+"set_goal_target":
+{ Args: { "p_calendar_id": string,"p_points": number }; Returns: undefined
                            },
 "set_meal_plan":
 { Args: { "p_household_id": string,"p_keep": boolean,"p_recipe_ids": (string)[] }; Returns: undefined

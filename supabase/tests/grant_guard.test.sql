@@ -1,7 +1,7 @@
 -- GRANT の見張り。新しいテーブルは、下の一覧に足すまで通らない。
 --  (1) anon は、public・private のどのテーブル・ビュー・シーケンスにも権限を1つも持たない
 --  (2) anon と全員(public)は、public・private の自分たちの関数(拡張機能のものを除く)を実行できない
---  (3) authenticated の権限は、一覧(household・member: SELECT、genre・location・unit・item・item_stock・chore・chore_log・note: 4つ、shopping_list: SELECT・INSERT・UPDATE、shopping_memo: SELECT・UPDATE、shopping_tab: SELECT・INSERT・UPDATE、レシピの表は 20261226150000_recipes.sql のとおり)と完全に一致する
+--  (3) authenticated の権限は、一覧(household・member: SELECT、genre・location・unit・item・item_stock・chore・chore_log・note: 4つ、shopping_list: SELECT・INSERT・UPDATE、shopping_memo: SELECT・UPDATE、shopping_tab: SELECT・INSERT・UPDATE、レシピの表は 20261226150000_recipes.sql、がんばるは 20270102210000_goals.sql のとおり)と完全に一致する
 -- 自己テスト: 仮のテーブルへの anon の GRANT は (1) が、一覧に無い truncate は (3) が見つける。
 begin;
 select plan(8);
@@ -55,6 +55,11 @@ select is((select count(*) from pg_temp.anon_executable_functions()), 0::bigint,
 select results_eq(
   $$ select * from pg_temp.authenticated_grants() $$,
   $$ select * from (values
+    ('goal_calendar:DELETE'), ('goal_calendar:SELECT'), ('goal_calendar:INSERT'), ('goal_calendar:UPDATE'),
+    ('goal_month_total:SELECT'),
+    ('monthly_target:SELECT'), ('monthly_target:INSERT'), ('monthly_target:UPDATE'),
+    ('stamp:SELECT'), ('stamp:INSERT'), ('stamp:UPDATE'),
+    ('stamp_log:SELECT'), ('stamp_log:INSERT'), ('stamp_log:UPDATE'),
     ('meal_plan_item:DELETE'), ('meal_plan_item:SELECT'), ('meal_plan_item:INSERT'), ('meal_plan_item:UPDATE'),
     ('recipe:SELECT'), ('recipe:INSERT'), ('recipe:UPDATE'),
     ('recipe_category:DELETE'), ('recipe_category:SELECT'), ('recipe_category:INSERT'), ('recipe_category:UPDATE'),

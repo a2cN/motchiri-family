@@ -1,0 +1,147 @@
+/* がんばるの演出と文字の大きさ(正典 docs/design/point-calendar/)。色はトークンだけ。globals.css から読む。 */
+
+/* 月の合計の大きな数字と、マスの絵 */
+@utility goal-total {
+  font-size: 2.5rem;
+  line-height: 1.1;
+  font-weight: var(--weight-heading);
+}
+@utility goal-day-pics {
+  font-size: 0.9375rem;
+  line-height: 1.25rem;
+
+  @media (width >= 48rem) {
+    font-size: 1.25rem;
+    line-height: 1.5rem;
+  }
+
+  @media (width >= 64rem) {
+    font-size: 1.125rem;
+  }
+}
+
+/* 押したときの演出(AC-15・20) */
+@utility goal-fx {
+  position: fixed;
+  z-index: 60;
+  pointer-events: none;
+  text-align: center;
+  transform: translate(-50%, -50%);
+
+  @media (prefers-reduced-motion: reduce) {
+    & * {
+      animation: goal-still 1s both !important;
+    }
+  }
+}
+@utility goal-fx-stamp {
+  display: block;
+  font-size: 2.75rem;
+  line-height: 1;
+  animation: goal-stamp 0.7s both;
+}
+@utility goal-fx-points {
+  display: block;
+  font-size: 1.375rem;
+  font-weight: var(--weight-heading);
+  color: var(--accent-strong);
+  animation: goal-rise 0.9s both;
+}
+@utility goal-fx-dot {
+  position: absolute;
+  left: 50%;
+  top: 1.375rem;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--primary);
+  animation: goal-burst 0.6s 0.12s both;
+
+  &:nth-child(odd) {
+    background: var(--accent-strong);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    display: none;
+  }
+}
+/* 減点は静かに押して、点が沈む。粒は出さない */
+@utility goal-fx-quiet {
+  & .goal-fx-stamp {
+    animation: goal-soft 0.9s both;
+  }
+
+  & .goal-fx-points {
+    color: var(--foreground);
+    animation: goal-sink 1s both;
+  }
+}
+
+/* お祝い */
+@utility goal-petal {
+  position: absolute;
+  top: -20px;
+  width: 12px;
+  height: 12px;
+  border-radius: 70% 0;
+  background: var(--primary);
+  animation: goal-fall 2.8s linear both;
+
+  &:nth-child(3n) {
+    background: var(--accent-strong);
+  }
+
+  &:nth-child(4n) {
+    background: var(--secondary);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    display: none;
+  }
+}
+@utility goal-flower {
+  font-size: 8rem;
+  line-height: 1.1;
+  animation: goal-land 0.6s cubic-bezier(0.2, 1.4, 0.4, 1) both;
+
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+  }
+}
+
+@keyframes goal-stamp {
+  0% { transform: scale(2.2) rotate(-14deg); opacity: 0; }
+  35% { transform: scale(0.86); opacity: 1; }
+  55% { transform: scale(1.08); }
+  75% { transform: none; opacity: 1; }
+  100% { opacity: 0; }
+}
+@keyframes goal-rise {
+  0% { opacity: 0; transform: translateY(6px); }
+  30%, 75% { opacity: 1; }
+  100% { opacity: 0; transform: translateY(-72px); }
+}
+@keyframes goal-burst {
+  from { transform: translate(-50%, 0); opacity: 1; }
+  to { transform: translate(calc(-50% + var(--x)), var(--y)) scale(0.4); opacity: 0; }
+}
+@keyframes goal-soft {
+  0% { opacity: 0; transform: scale(1.15); }
+  30%, 70% { opacity: 1; transform: none; }
+  100% { opacity: 0; }
+}
+@keyframes goal-sink {
+  0% { opacity: 0; transform: translateY(-4px); }
+  30%, 70% { opacity: 1; }
+  100% { opacity: 0; transform: translateY(20px); }
+}
+@keyframes goal-land {
+  from { transform: scale(2.4) rotate(-20deg); opacity: 0; }
+}
+@keyframes goal-fall {
+  to { transform: translate(var(--x), 110vh) rotate(540deg); }
+}
+@keyframes goal-still {
+  0%, 80% { opacity: 1; }
+  100% { opacity: 0; }
+}
